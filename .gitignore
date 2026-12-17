@@ -1,0 +1,19 @@
+# Local reference repositories (kept locally for R&D, not needed by users)
+_refs/
+
+# Python virtual environments & bytecode
+.venv/
+**/.venv/
+**/__pycache__/
+**/*.py[cod]
+*.egg-info/
+
+# Locally generated SQLite index (rebuilt automatically by install.ps1 from installed PoB2)
+pob2-architect/knowledge/poe2.db
+pob2-architect/knowledge/poe2.db-journal
+pob2-architect/knowledge/poe2.db-wal
+
+# OS / IDE / Logs
+.DS_Store
+Thumbs.db
+*.log

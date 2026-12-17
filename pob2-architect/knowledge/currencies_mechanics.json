@@ -1,0 +1,164 @@
+{
+  "meta": {
+    "source": "poe2db.tw + PoB2 local datamined tables",
+    "patch": "PoE2 0.2/1.0 (Conquerors of Wraeclast)"
+  },
+  "currencies": [
+    {
+      "id": "currency:Exalted Orb",
+      "name": "Exalted Orb",
+      "subtype": "Rare_Add",
+      "text": "Adds 1 new random affix (prefix or suffix) to a Rare item (up to 6 total affixes: 3 prefixes, 3 suffixes). Greater/Perfect Exalted Orbs restrict/elevate minimum mod tiers. Combines with Omen of Sinistral Exaltation (prefix only), Omen of Dextral Exaltation (suffix only), Omen of Greater Exaltation (adds 2 mods), and Omen of Homogenising Exaltation (same tag family as existing mod).",
+      "enables": ["rare_slam", "prefix_target", "suffix_target"],
+      "requires": ["rare_item", "open_affix_slot"],
+      "downsides": ["random_affix_pool"],
+      "mitigates": [],
+      "sustains": []
+    },
+    {
+      "id": "currency:Chaos Orb",
+      "name": "Chaos Orb",
+      "subtype": "Rare_Swap",
+      "text": "In PoE 2, removes 1 random affix from a Rare item and adds 1 random affix. Does NOT reroll the entire item like PoE 1. Combines with Omen of Whittling (removes lowest item-level mod), Omen of Sinistral Erasure (removes prefix only), and Omen of Dextral Erasure (removes suffix only).",
+      "enables": ["targeted_reroll", "whittling"],
+      "requires": ["rare_item"],
+      "downsides": ["can_remove_good_mod_without_omen"],
+      "mitigates": [],
+      "sustains": []
+    },
+    {
+      "id": "currency:Orb of Annulment",
+      "name": "Orb of Annulment",
+      "subtype": "Affix_Remove",
+      "text": "Removes 1 random affix from a Magic or Rare item without changing its rarity. Combines with Omen of Sinistral Annulment (removes prefix only) and Omen of Dextral Annulment (removes suffix only).",
+      "enables": ["open_affix_slot"],
+      "requires": ["magic_or_rare_item"],
+      "downsides": ["can_brick_good_mod"],
+      "mitigates": [],
+      "sustains": []
+    },
+    {
+      "id": "currency:Regal Orb",
+      "name": "Regal Orb",
+      "subtype": "Upgrade_Rare",
+      "text": "Upgrades a Magic item (1-2 mods) to a Rare item and adds 1 new random affix.",
+      "enables": ["rare_upgrade"],
+      "requires": ["magic_item"],
+      "downsides": [],
+      "mitigates": [],
+      "sustains": []
+    },
+    {
+      "id": "currency:Essence",
+      "name": "Essence (Lesser / Greater / Perfect)",
+      "subtype": "Deterministic_Upgrade",
+      "text": "Upgrades a Magic item to Rare while guaranteeing a specific pre-determined modifier based on the Essence type. Higher tiers (Greater, Perfect) inject stronger modifier tiers. Combines with Omen of Sinistral/Dextral Crystallisation for Perfect/Corrupted Essences.",
+      "enables": ["deterministic_mod"],
+      "requires": ["magic_item"],
+      "downsides": [],
+      "mitigates": [],
+      "sustains": []
+    },
+    {
+      "id": "currency:Omen",
+      "name": "Omens (Sinistral / Dextral / Whittling / Homogenising)",
+      "subtype": "Crafting_Metamod",
+      "text": "Passive inventory items consumed automatically on the next matching currency action. Sinistral = Left side = Prefixes. Dextral = Right side = Suffixes. Whittling = Chaos Orb targets lowest-level mod. Homogenising = Exalted Orb adds mod sharing tags with an existing mod.",
+      "enables": ["prefix_target", "suffix_target", "whittling", "tag_homogenising"],
+      "requires": ["matching_currency"],
+      "downsides": ["consumed_on_use"],
+      "mitigates": ["random_affix_pool"],
+      "sustains": []
+    },
+    {
+      "id": "currency:Orb of Alchemy",
+      "name": "Orb of Alchemy",
+      "subtype": "Normal_To_Rare",
+      "text": "Upgrades a Normal (white) item directly to a Rare item with 4 random affixes.",
+      "enables": ["rare_upgrade"],
+      "requires": ["normal_item"],
+      "downsides": ["random_affix_pool"],
+      "mitigates": [],
+      "sustains": []
+    },
+    {
+      "id": "currency:Divine Orb",
+      "name": "Divine Orb",
+      "subtype": "Roll_Values",
+      "text": "Randomises the numeric values of all random explicit modifiers on a Magic, Rare, or Unique item within their current tiers.",
+      "enables": ["roll_perfection"],
+      "requires": [],
+      "downsides": ["can_roll_lower"],
+      "mitigates": [],
+      "sustains": []
+    },
+    {
+      "id": "currency:Vaal Orb",
+      "name": "Vaal Orb",
+      "subtype": "Corruption",
+      "text": "Corrupts an item unpredictably (may add a Vaal implicit, +1 socket, reroll/modify mods, or do nothing). Corrupted items cannot be modified further by normal currencies.",
+      "enables": ["corruption_implicit", "extra_socket"],
+      "requires": [],
+      "downsides": ["locks_item_crafting", "can_brick_item"],
+      "mitigates": [],
+      "sustains": []
+    },
+    {
+      "id": "currency:Distilled Emotion",
+      "name": "Distilled Emotions (Instill / Anoint)",
+      "subtype": "Amulet_Anoint",
+      "text": "Used in combinations of 3 to Instill (Anoint) any unallocated Notable passive skill onto an Amulet, or to add Deliriousness to Waystones.",
+      "enables": ["amulet_anoint"],
+      "requires": ["amulet"],
+      "downsides": [],
+      "mitigates": [],
+      "sustains": []
+    }
+  ],
+  "mechanics": [
+    {
+      "id": "mechanic:Freezing Mark Paradox",
+      "name": "Freezing Mark Paradox",
+      "subtype": "Skill_Mechanic",
+      "text": "Freezing Mark deals NO Cold damage on its own. It only grants the '+30% Damage as Extra Cold' buff AFTER the marked enemy is Frozen. PoB2 assumes the buff is active whenever the gem is enabled. Without a native Cold damage source (weapon, ring, or Frozen Claw), you cannot Freeze in-game and never get the buff or Chill.",
+      "enables": ["cold_damage", "freeze", "chill"],
+      "requires": ["cold_damage"],
+      "downsides": ["pob_assumes_buff_active"],
+      "mitigates": [],
+      "sustains": []
+    },
+    {
+      "id": "mechanic:Entwined Realities",
+      "name": "Entwined Realities (Oracle Ascendancy)",
+      "subtype": "Tree_Mechanic",
+      "text": "Allows allocating Non-Keystone passives in Medium Radius of any allocated Keystone without connecting them to your tree (1 point per node). Always check Keystone downsides before using a Keystone solely as an anchor.",
+      "enables": ["disconnected_allocation"],
+      "requires": ["allocated_keystone"],
+      "downsides": ["keystone_downside_applies"],
+      "mitigates": [],
+      "sustains": []
+    },
+    {
+      "id": "mechanic:Weapon Set 1 vs 2",
+      "name": "Weapon Set 1 vs Weapon Set 2 Passives",
+      "subtype": "Tree_Mechanic",
+      "text": "PoE 2 allows splitting up to 24 passive points between Weapon Set 1 (main damage) and Weapon Set 2 (utility, duration, marks, shield/parry). Never refund WeaponSet2 nodes (alloc_mode=2) just because they show 0 DPS for WeaponSet1 skills.",
+      "enables": ["dual_spec_utility"],
+      "requires": [],
+      "downsides": [],
+      "mitigates": [],
+      "sustains": []
+    },
+    {
+      "id": "mechanic:Crit Cap Combo",
+      "name": "Forced Outcome + Maligaro's Virtuosity",
+      "subtype": "Crit_Mechanic",
+      "text": "Oracle's Forced Outcome (Inevitable Critical Hits) + Maligaro's Virtuosity (Your Critical Damage Bonus is 250%) locks Crit Chance at 100% and Crit Multiplier at a fixed floor. All Critical Hit Chance and Critical Damage Bonus nodes on the passive tree give 0 DPS under this combo.",
+      "enables": ["crit_cap"],
+      "requires": [],
+      "downsides": ["fixed_crit_multi", "no_crit_reroll"],
+      "mitigates": [],
+      "sustains": []
+    }
+  ]
+}

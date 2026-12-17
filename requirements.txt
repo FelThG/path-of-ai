@@ -1,0 +1,2 @@
+Pillow>=10.3.0
+poe2brain @ git+https://github.com/lifan-builds/poe2brain.git

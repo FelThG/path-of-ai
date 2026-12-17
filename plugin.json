@@ -1,0 +1,10 @@
+{
+  "name": "path-of-ai",
+  "description": "Path of Exile 2 AI Build Architect: live headless Path of Building (PoE2 1.0) simulation, passive tree builder, physically verified Trade2 upgrades, crafting odds, multi-tab PoB2 sync, and PoE Ninja visual HTML reports.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Analise minha build no PoB2, verifique o Spirit real e gere o relatório visual estilo PoE Ninja",
+    "Sugira os melhores upgrades reais na Trade2 usando até 2 Divines sem quebrar atributos ou resistências",
+    "Otimize minha árvore passiva e salve uma aba comparativa direto no meu PoB2"
+  ]
+}
