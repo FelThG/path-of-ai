@@ -393,6 +393,7 @@ def render_html_report(
     craft_data: dict[str, Any] | None = None,
     tabs: list[dict[str, Any]] | None = None,
     tree_graph: dict[str, Any] | None = None,
+    version_history: list[dict[str, Any]] | None = None,
 ) -> str:
     all_tabs = tabs if (tabs and len(tabs) > 0) else [map_bundle]
     orig_tab = all_tabs[0]
@@ -426,15 +427,19 @@ def render_html_report(
     else:
         rate_str = "Live Economy"
 
-    # Top bar variant switcher buttons
+    # Top bar + Tree-local variant switcher buttons (synced via switchVariant)
     tab_buttons_html = ""
+    tree_tab_buttons_html = ""
     if len(all_tabs) > 1:
         btns = []
+        t_btns = []
         for idx, tb in enumerate(all_tabs):
             t_lbl = tb.get("tab_title") or tb.get("specTitle") or f"Aba {idx + 1}"
             act_cls = "tab-btn-active" if idx == active_default_idx else ""
-            btns.append(f'<button class="tab-btn {act_cls}" onclick="switchVariant({idx})" id="tbtn-{idx}">{_esc(t_lbl)}</button>')
+            btns.append(f'<button class="tab-btn {act_cls}" data-tab-btn="{idx}" onclick="switchVariant({idx})">{_esc(t_lbl)}</button>')
+            t_btns.append(f'<button class="tab-btn tab-btn-sm {act_cls}" data-tab-btn="{idx}" onclick="switchVariant({idx})">{_esc(t_lbl)}</button>')
         tab_buttons_html = f'<div class="tabs-bar"><span class="tabs-lbl">Comparar Aba PoB2:</span>{"".join(btns)}</div>'
+        tree_tab_buttons_html = f'<div class="tree-tabs-bar">{"".join(t_btns)}</div>'
 
     panes_html = "".join(
         _render_tab_pane(tb, idx, orig_tab if len(all_tabs) > 1 else None, bm)
@@ -530,7 +535,10 @@ def render_html_report(
         prot = ad.get("protected_uniques") or []
         prot_note = ""
         if prot:
-            p_names = ", ".join(f"{p['slot']} ({p['name'].split(',')[0]})" for p in prot)
+            p_names = ", ".join(
+                (p if isinstance(p, str) else f"{p.get('slot')} ({str(p.get('name', '')).split(',')[0]})")
+                for p in prot
+            )
             prot_note = f'<div class="prot-banner">🛡️ <strong>Uniques habilitadores protegidos e mantidos na build:</strong> {_esc(p_names)}</div>'
 
         if swaps:
@@ -661,13 +669,121 @@ def render_html_report(
             f'<div class="panel-body">{"".join(blocks)}</div></div>'
         )
 
-    # Embedded JS payload for tabs + Passive Tree 1.0 Canvas
+    # Version badge + evolution history timeline
+    ver_hist = version_history or []
+    cur_ver_entry = ver_hist[-1] if ver_hist else None
+    ver_badge_html = (
+        f' <span class="brand-pill" style="margin-left:8px;vertical-align:middle;">{_esc(cur_ver_entry.get("version"))} • {_esc(cur_ver_entry.get("timestamp"))}</span>'
+        if cur_ver_entry
+        else ""
+    )
+    history_section = ""
+    if ver_hist:
+        h_rows = []
+        for entry in reversed(ver_hist[-8:]):
+            em = entry.get("metrics") or {}
+            ed = entry.get("diff") or {}
+            is_cur = entry is cur_ver_entry
+            deltas_bits = []
+            for dk, dlbl in (("CombinedDPS", "DPS"), ("TotalDotDPS", "DoT"), ("TotalEHP", "EHP"), ("ChaosResist", "Chaos%"), ("Int", "Int"), ("Str", "Str"), ("Dex", "Dex")):
+                dv = (ed.get("metric_deltas") or {}).get(dk)
+                if dv:
+                    cls_d = "d-pos" if dv > 0 else "d-neg"
+                    deltas_bits.append(f'<span class="{cls_d}">{dlbl} {dv:+g}</span>')
+            changes_parts = []
+            n_add = ed.get("nodes_added") or []
+            n_rem = ed.get("nodes_removed") or []
+            if n_add:
+                changes_parts.append(f'<span style="color:#6ee7b7;">+{len(n_add)} nós:</span> ' + _esc(", ".join(x.get("name", "") for x in n_add[:6])))
+            if n_rem:
+                changes_parts.append(f'<span style="color:#fca5a5;">-{len(n_rem)} nós:</span> ' + _esc(", ".join(x.get("name", "") for x in n_rem[:6])))
+            for gc in (ed.get("gear_changes") or []):
+                note_s = f" ({gc.get('note')})" if gc.get("note") else ""
+                changes_parts.append(f'<span style="color:#fde047;">{_esc(gc.get("slot"))}:</span> {_esc(gc.get("from"))} → {_esc(gc.get("to"))}{_esc(note_s)}')
+            if ed.get("is_initial"):
+                changes_html = '<span class="muted">Snapshot inicial da build no disco.</span>'
+            elif changes_parts:
+                changes_html = " • ".join(changes_parts)
+            else:
+                changes_html = '<span class="muted">Alteração de config/metadados no XML.</span>'
+
+            h_rows.append(
+                f'<div class="hist-row {"hist-cur" if is_cur else ""}">'
+                f'<div class="hist-head">'
+                f'<span class="hist-ver">{_esc(entry.get("version"))}</span>'
+                f'<span class="muted">{_esc(entry.get("timestamp"))}</span>'
+                f'<span class="hist-stats">Lv{entry.get("level",0)} • DPS {_fmt_short(em.get("CombinedDPS"))} • DoT {_fmt_short(em.get("TotalDotDPS"))} • EHP {_fmt_short(em.get("TotalEHP"))} • Res {em.get("FireResist",0):.0f}/{em.get("ColdResist",0):.0f}/{em.get("LightningResist",0):.0f}/{em.get("ChaosResist",0):.0f}% • Int {em.get("Int",0):.0f}/{em.get("ReqInt",0):.0f}</span>'
+                f'<span class="hist-deltas">{" ".join(deltas_bits)}</span>'
+                f'</div>'
+                f'<div class="hist-changes">{changes_html}</div>'
+                f'</div>'
+            )
+        history_section = (
+            f'<div class="panel" style="margin-top:14px;">'
+            f'<div class="panel-head"><span>Histórico de Evolução da Build</span><span class="muted">{len(ver_hist)} versão(ões) salva(s)</span></div>'
+            f'<div class="panel-body">{"".join(h_rows)}</div></div>'
+        )
+
+    # Embedded JS payload for tabs + Passive Tree 1.0 Canvas + Item/Metric Diff List
+    orig_m = orig_tab.get("metrics") or {}
+    orig_gear_map = {str(it.get("slot")): it for it in (orig_tab.get("equipment") or [])}
+
+    def _build_tab_diff_meta(tb: dict[str, Any], idx: int) -> dict[str, Any]:
+        if idx == 0:
+            return {"metric_deltas": [], "item_changes": []}
+        tm = tb.get("metrics") or {}
+        metric_specs = [
+            ("TotalDotDPS", "DoT / Poison DPS", 0, ""),
+            ("CombinedDPS", "Hit DPS", 0, ""),
+            ("TotalEHP", "EHP", 0, ""),
+            ("ChaosResist", "Chaos Res", 0, "%"),
+            ("ChaosMaximumHitTaken", "Chaos Max Hit", 0, ""),
+            ("PhysicalMaximumHitTaken", "Phys Max Hit", 0, ""),
+            ("FireResist", "Fire Res", 0, "%"),
+            ("ColdResist", "Cold Res", 0, "%"),
+            ("LightningResist", "Light Res", 0, "%"),
+            ("Life", "Life", 0, ""),
+            ("EnergyShield", "ES", 0, ""),
+            ("Str", "Str", 0, ""),
+            ("Dex", "Dex", 0, ""),
+            ("Int", "Int", 0, ""),
+        ]
+        m_deltas = []
+        for key, lbl, dec, suf in metric_specs:
+            d = float(tm.get(key, 0)) - float(orig_m.get(key, 0))
+            if abs(d) >= (0.5 if dec == 0 else 0.05):
+                m_deltas.append({"lbl": lbl, "delta": round(d, dec), "val": round(float(tm.get(key, 0)), dec), "suf": suf})
+        i_changes = []
+        cur_gear_map = {str(it.get("slot")): it for it in (tb.get("equipment") or [])}
+        for sl in sorted(set(orig_gear_map.keys()) | set(cur_gear_map.keys())):
+            o_it = orig_gear_map.get(sl)
+            c_it = cur_gear_map.get(sl)
+            o_sig = (o_it.get("name"), o_it.get("quality"), o_it.get("runes"), o_it.get("enchants"), o_it.get("explicits")) if o_it else None
+            c_sig = (c_it.get("name"), c_it.get("quality"), c_it.get("runes"), c_it.get("enchants"), c_it.get("explicits")) if c_it else None
+            if o_sig != c_sig:
+                notes = []
+                if o_it and c_it and o_it.get("name") == c_it.get("name"):
+                    if o_it.get("quality") != c_it.get("quality"):
+                        notes.append(f"Q{o_it.get('quality',0)}% → Q{c_it.get('quality',0)}%")
+                    if o_it.get("runes") != c_it.get("runes"):
+                        notes.append("Runas: " + ", ".join(c_it.get("runes") or []))
+                    if o_it.get("enchants") != c_it.get("enchants"):
+                        notes.append("Anoint/Enchant: " + ", ".join(c_it.get("enchants") or []))
+                i_changes.append({
+                    "slot": sl,
+                    "from": (o_it.get("name") if o_it else "Vazio"),
+                    "to": (c_it.get("name") if c_it else "Vazio"),
+                    "note": " • ".join(notes),
+                })
+        return {"metric_deltas": m_deltas, "item_changes": i_changes}
+
     js_tabs_payload = [
         {
             "title": tb.get("tab_title") or tb.get("specTitle") or f"Tab {i+1}",
             "share_code": tb.get("share_code") or primary.get("share_code") or "",
             "alloc": tb.get("allocated_node_ids") or [],
             "counts": f"{tb.get('usedTreeNodesCount', tb.get('allocatedNodesCount', 0))} / {tb.get('weaponSet1Count', 0)} / {tb.get('usedAscendancyNodesCount', 0)}",
+            **_build_tab_diff_meta(tb, i),
         }
         for i, tb in enumerate(all_tabs)
     ]
@@ -858,6 +974,31 @@ def render_html_report(
   .verdict-pill {{ display:inline-block; font-size:11.5px; font-weight:800; padding:4px 10px; border-radius:4px; letter-spacing:.03em; }}
   .vp-buy {{ background:#0b2a1e; color:var(--emerald); border:1px solid var(--emerald); }}
   .vp-craft {{ background:#2b220b; color:#fde047; border:1px solid #eab308; }}
+  .tree-tabs-bar {{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:8px 14px; background:#10161e; border-bottom:1px solid var(--border); }}
+  .tab-btn-sm {{ padding:4px 10px; font-size:11.5px; }}
+  .diff-panel {{ background:#0e131a; border-top:1px solid var(--border); padding:12px 14px; border-radius:0 0 6px 6px; }}
+  .diff-metrics {{ display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; }}
+  .dm-pill {{ font-size:11.5px; font-family:Consolas, monospace; padding:3px 8px; border-radius:4px; background:#151c25; border:1px solid var(--border); color:#e2e8f0; }}
+  .dm-pos {{ border-color:#10b98166; color:#6ee7b7; background:#091f17; }}
+  .dm-neg {{ border-color:#ef444466; color:#fca5a5; background:#231113; }}
+  .diff-cols {{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }}
+  @media (max-width: 720px) {{ .diff-cols {{ grid-template-columns:1fr; }} }}
+  .diff-box {{ background:var(--panel2); border:1px solid var(--border); border-radius:5px; padding:9px 11px; }}
+  .diff-box-add {{ border-color:#10b98155; }}
+  .diff-box-rem {{ border-color:#ef444455; }}
+  .diff-title {{ font-size:11px; font-weight:800; letter-spacing:.05em; text-transform:uppercase; margin-bottom:6px; }}
+  .diff-node-btn {{ display:block; width:100%; text-align:left; background:#0d131b; border:1px solid #263140; border-radius:4px; padding:6px 9px; margin-bottom:5px; cursor:pointer; color:#e2e8f0; transition:border-color .15s; }}
+  .diff-node-btn:hover {{ border-color:#64748b; background:#141d28; }}
+  .diff-node-name {{ font-weight:700; font-size:12px; display:flex; justify-content:space-between; }}
+  .diff-node-sd {{ font-size:11px; color:#93c5fd; margin-top:2px; }}
+  .diff-item-row {{ font-size:12px; padding:4px 0; border-bottom:1px dashed #232c37; color:#cbd5e1; }}
+  .hist-row {{ background:var(--panel2); border:1px solid var(--border); border-radius:5px; padding:8px 11px; margin-bottom:7px; }}
+  .hist-cur {{ border-color:var(--emerald); background:#0c1c17; }}
+  .hist-head {{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:12px; margin-bottom:4px; }}
+  .hist-ver {{ font-weight:800; color:var(--emerald); background:#082018; border:1px solid #10b98166; padding:1px 7px; border-radius:4px; font-family:Consolas,monospace; }}
+  .hist-stats {{ font-family:Consolas,monospace; color:#e2e8f0; font-size:11.5px; }}
+  .hist-deltas {{ display:flex; flex-wrap:wrap; gap:6px; margin-left:auto; }}
+  .hist-changes {{ font-size:11.5px; color:#cbd5e1; line-height:1.4; }}
   .muted {{ color:var(--muted); }}
 </style>
 </head>
@@ -875,7 +1016,7 @@ def render_html_report(
       {portrait_html}
       <div>
         <div class="league-tag">{_esc(league)} LEAGUE</div>
-        <h1 class="char-name">{_esc(build_title)}</h1>
+        <h1 class="char-name">{_esc(build_title)}{ver_badge_html}</h1>
         <div class="char-sub">Level {lvl} {_esc(asc)}</div>
       </div>
     </div>
@@ -892,9 +1033,10 @@ def render_html_report(
 
   {panes_html}
 
-  <div class="panel" style="margin-top:14px;">
+  <div class="panel" style="margin-top:14px;" id="passive-tree-panel">
     <div class="panel-head"><span>Passive tree</span><span class="muted" id="tree-counts" style="font-family:Consolas,monospace;">{_esc(default_counts)}</span></div>
-    <div class="tree-wrap">
+    {tree_tab_buttons_html}
+    <div class="tree-wrap" style="border-radius:0;">
       <canvas id="tree-canvas"></canvas>
       <div class="tree-legend">
         <span><i class="lg-dot" style="background:#f59e0b;"></i>Alocado</span>
@@ -903,11 +1045,13 @@ def render_html_report(
         <span class="muted">Scroll: Zoom • Arrastar: Mover</span>
       </div>
       <div class="tree-controls">
+        <button class="tree-btn" id="btn-focus-diff" onclick="fitDiff()" style="border-color:#10b98188;color:#6ee7b7;display:none;">Focar Alterações</button>
         <button class="tree-btn" onclick="fitTree(true)">Focar Caminho</button>
         <button class="tree-btn" onclick="fitTree(false)">Árvore Completa</button>
       </div>
       <div id="tree-tt"></div>
     </div>
+    <div class="diff-panel" id="tree-diff-panel"></div>
   </div>
 
   <div class="panel" style="margin-top:14px;">
@@ -922,6 +1066,8 @@ def render_html_report(
     <div class="panel-head"><span>Skills</span><span class="muted">{len(skills_cards)} grupos</span></div>
     <div class="panel-body"><div class="skills-grid">{"".join(skills_cards)}</div></div>
   </div>
+
+  {history_section}
 
   {audit_section}
 </div>
@@ -1088,12 +1234,126 @@ function drawTree() {{
     }}
     ctx.fillStyle = fill;
     ctx.fill();
+    if (isRem || isAdd) {{
+      ctx.beginPath();
+      ctx.arc(sx, sy, r + 5.5, 0, Math.PI * 2);
+      ctx.strokeStyle = isAdd ? 'rgba(16,185,129,0.75)' : 'rgba(239,68,68,0.75)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }}
     if (active || n.k === 'KS' || n.k === 'NT' || hoveredNode === n) {{
       ctx.lineWidth = (hoveredNode === n) ? 2.2 : (active ? 1.4 : 0.9);
       ctx.strokeStyle = (hoveredNode === n) ? '#ffffff' : stroke;
       ctx.stroke();
     }}
   }}
+}}
+
+function focusNode(id) {{
+  const n = nodeById.get(id);
+  if (!n) return;
+  cam.x = n.x;
+  cam.y = n.y;
+  cam.scale = Math.max(cam.scale, 0.14);
+  hoveredNode = n;
+  drawTree();
+  const rect = canvas.parentElement.getBoundingClientRect();
+  const [sx, sy] = worldToScreen(n.x, n.y, rect.width, rect.height);
+  const {{ curAlloc, added, removed }} = getAllocSets(curTabIdx);
+  let st = '<span style="color:#8893a2">Não alocado</span>';
+  if (removed.has(n.id)) st = '<span style="color:#ef4444;font-weight:700">- Removido pela IA</span>';
+  else if (added.has(n.id)) st = '<span style="color:#10b981;font-weight:700">+ Adicionado pela IA</span>';
+  else if (curAlloc.has(n.id)) st = '<span style="color:#f59e0b;font-weight:700">● Alocado</span>';
+  const sdHtml = (n.sd || []).map(s => `<div style="color:#93c5fd;margin-top:2px;">${{s}}</div>`).join('');
+  tt.innerHTML = `<div style="font-weight:700;color:#fff;font-size:13px;">${{n.dn || ('#' + n.id)}}</div><div style="font-size:11px;margin-bottom:4px;">${{st}}</div>${{sdHtml}}`;
+  tt.style.display = 'block';
+  tt.style.left = Math.min(rect.width - 290, Math.max(10, sx + 16)) + 'px';
+  tt.style.top = Math.min(rect.height - 110, Math.max(10, sy - 16)) + 'px';
+}}
+
+function fitDiff() {{
+  const rect = canvas.parentElement.getBoundingClientRect();
+  const {{ added, removed }} = getAllocSets(curTabIdx);
+  let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9, cnt = 0;
+  for (const id of [...added, ...removed]) {{
+    const n = nodeById.get(id);
+    if (!n) continue;
+    if (n.x < minX) minX = n.x;
+    if (n.x > maxX) maxX = n.x;
+    if (n.y < minY) minY = n.y;
+    if (n.y > maxY) maxY = n.y;
+    cnt++;
+  }}
+  if (cnt === 0) {{ fitTree(true); return; }}
+  const pad = 1100;
+  const w = Math.max(1600, (maxX - minX) + pad * 2);
+  const h = Math.max(1400, (maxY - minY) + pad * 2);
+  cam.scale = Math.min(0.18, Math.min(rect.width / w, rect.height / h));
+  cam.x = (minX + maxX) / 2;
+  cam.y = (minY + maxY) / 2;
+  drawTree();
+}}
+
+function fmtNum(v) {{
+  const sign = v > 0 ? '+' : '';
+  return sign + Number(v).toLocaleString('pt-BR');
+}}
+
+function renderTreeDiffPanel() {{
+  const panel = document.getElementById('tree-diff-panel');
+  const btnFocusDiff = document.getElementById('btn-focus-diff');
+  if (!panel) return;
+  if (curTabIdx === 0) {{
+    if (btnFocusDiff) btnFocusDiff.style.display = 'none';
+    panel.innerHTML = `<div class="muted" style="font-size:12px;">Aba <strong>Original</strong> selecionada. Clique em outra aba acima para ver a lista exata de nós adicionados/removidos e clicar para dar zoom no nó.</div>`;
+    return;
+  }}
+  const tab = TREE_PAYLOAD.tabs[curTabIdx] || {{}};
+  const {{ added, removed }} = getAllocSets(curTabIdx);
+  if (btnFocusDiff) btnFocusDiff.style.display = (added.size + removed.size > 0) ? '' : 'none';
+
+  const metricsHtml = (tab.metric_deltas || []).map(md => {{
+    const cls = md.delta > 0 ? 'dm-pos' : 'dm-neg';
+    return `<span class="dm-pill ${{cls}}">${{md.lbl}}: <strong>${{fmtNum(md.delta)}}${{md.suf}}</strong> (${{Number(md.val).toLocaleString('pt-BR')}}${{md.suf}})</span>`;
+  }}).join('');
+
+  const itemsHtml = (tab.item_changes && tab.item_changes.length)
+    ? `<div class="diff-box" style="margin-bottom:10px;"><div class="diff-title" style="color:#fde047;">Itens Alterados (${{tab.item_changes.length}})</div>` +
+      tab.item_changes.map(ic => `<div class="diff-item-row"><strong>${{ic.slot}}:</strong> ${{ic.from}} → <span style="color:#fde047;">${{ic.to}}</span>${{ic.note ? ` <span class="muted">(${{ic.note}})</span>` : ''}}</div>`).join('') +
+      `</div>`
+    : '';
+
+  const buildNodeCards = (ids, color, prefix) => {{
+    const arr = [...ids].map(id => nodeById.get(id)).filter(Boolean);
+    arr.sort((a, b) => (a.k === 'NT' || a.k === 'KS' ? 0 : 1) - (b.k === 'NT' || b.k === 'KS' ? 0 : 1) || (a.dn || '').localeCompare(b.dn || ''));
+    if (!arr.length) return `<div class="muted" style="font-size:11.5px;">Nenhum nó.</div>`;
+    return arr.map(n => {{
+      const sds = (n.sd || []).join(' • ');
+      return `<button class="diff-node-btn" onclick="focusNode(${{n.id}})">
+        <div class="diff-node-name"><span style="color:${{color}};">${{prefix}} ${{n.dn || ('Nó #' + n.id)}}</span><span class="muted" style="font-size:10.5px;">clique p/ focar ↗</span></div>
+        ${{sds ? `<div class="diff-node-sd">${{sds}}</div>` : ''}}
+      </button>`;
+    }}).join('');
+  }};
+
+  panel.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <strong style="font-size:12.5px;color:#fff;">Lista de Alterações — ${{tab.title || ''}} <span class="muted">(vs. Original)</span></strong>
+      <span class="muted" style="font-size:11.5px;">+${{added.size}} adicionados • -${{removed.size}} removidos</span>
+    </div>
+    ${{metricsHtml ? `<div class="diff-metrics">${{metricsHtml}}</div>` : ''}}
+    ${{itemsHtml}}
+    <div class="diff-cols">
+      <div class="diff-box diff-box-add">
+        <div class="diff-title" style="color:#10b981;">+ Nós Adicionados (${{added.size}} pts)</div>
+        ${{buildNodeCards(added, '#6ee7b7', '+')}}
+      </div>
+      <div class="diff-box diff-box-rem">
+        <div class="diff-title" style="color:#ef4444;">- Nós Removidos (${{removed.size}} pts)</div>
+        ${{buildNodeCards(removed, '#fca5a5', '-')}}
+      </div>
+    </div>
+  `;
 }}
 
 canvas.addEventListener('mousedown', e => {{ dragging = true; lastX = e.clientX; lastY = e.clientY; }});
@@ -1155,8 +1415,8 @@ function switchVariant(idx) {{
   document.querySelectorAll('.tab-pane').forEach(el => {{
     el.style.display = (Number(el.dataset.tabIdx) === idx) ? '' : 'none';
   }});
-  document.querySelectorAll('.tab-btn').forEach((btn, i) => {{
-    btn.classList.toggle('tab-btn-active', i === idx);
+  document.querySelectorAll('[data-tab-btn]').forEach(btn => {{
+    btn.classList.toggle('tab-btn-active', Number(btn.dataset.tabBtn) === idx);
   }});
   const t = TREE_PAYLOAD.tabs[idx];
   if (t) {{
@@ -1164,11 +1424,14 @@ function switchVariant(idx) {{
     document.getElementById('pob-preview').textContent = (t.share_code || '').slice(0, 22) + '...';
     document.getElementById('tree-counts').textContent = t.counts || '';
   }}
-  fitTree(true);
+  hoveredNode = null;
+  tt.style.display = 'none';
+  renderTreeDiffPanel();
+  if (idx > 0) fitDiff(); else fitTree(true);
 }}
 
 window.addEventListener('resize', resizeCanvas);
-setTimeout(() => {{ resizeCanvas(); fitTree(true); }}, 30);
+setTimeout(() => {{ resizeCanvas(); renderTreeDiffPanel(); if (curTabIdx > 0) fitDiff(); else fitTree(true); }}, 30);
 </script>
 </body>
 </html>"""

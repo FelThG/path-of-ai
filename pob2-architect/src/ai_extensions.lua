@@ -17,6 +17,47 @@ local function recalc_build()
 	return env, env and env.player and env.player.output or {}
 end
 
+local TWO_DEC_METRICS = {
+	Speed = true,
+	CritMultiplier = true,
+	EffectiveMovementSpeedMod = true,
+	MovementSpeedWhileUsingSkill = true,
+	EnergyShieldRechargeDelay = true,
+	AreaOfEffectRadiusMetres = true,
+	EnemyCritEffect = true,
+}
+
+local ONE_DEC_METRICS = {
+	HitChance = true,
+	CritChance = true,
+	ManaPerSecondCost = true,
+	ManaRegenRecovery = true,
+	ManaLeechGainRate = true,
+	NetManaSustain = true,
+	EnergyShieldRegenRecovery = true,
+	EnergyShieldRecharge = true,
+	EnergyShieldLeechGainRate = true,
+	NetESSustain = true,
+	LifeRegenRecovery = true,
+	LifeLeechGainRate = true,
+	NetLifeSustain = true,
+}
+
+local function round_num(v, dec)
+	if type(v) ~= "number" then return 0 end
+	local mult = 10 ^ (dec or 0)
+	if v >= 0 then
+		return math.floor(v * mult + 0.5) / mult
+	end
+	return -math.floor(-v * mult + 0.5) / mult
+end
+
+local function round_metric(k, v)
+	if TWO_DEC_METRICS[k] then return round_num(v, 2) end
+	if ONE_DEC_METRICS[k] then return round_num(v, 1) end
+	return round_num(v, 0)
+end
+
 local function collect_rich_metrics(out)
 	out = out or (build.calcsTab and build.calcsTab.mainEnv and build.calcsTab.mainEnv.player and build.calcsTab.mainEnv.player.output) or {}
 	local mana_regen = num(out.ManaRegenRecovery)
@@ -29,7 +70,7 @@ local function collect_rich_metrics(out)
 	local life_cost_sec = num(out.LifePerSecondCost)
 	local life_leech = num(out.LifeLeechGainRate)
 
-	return {
+	local raw_m = {
 		-- Offence
 		CombinedDPS = num(out.CombinedDPS),
 		FullDPS = num(out.FullDPS),
@@ -100,15 +141,96 @@ local function collect_rich_metrics(out)
 		Int = num(out.Int),
 		ReqInt = num(out.ReqInt),
 	}
+	local m = {}
+	for k, v in pairs(raw_m) do
+		m[k] = round_metric(k, v)
+	end
+	return m
 end
 
-local function metric_delta(after, before)
+local OPTIONAL_ZERO_METRICS = {
+	FullDPS = true,
+	TotalDotDPS = true,
+	MovementSpeedWhileUsingSkill = true,
+	ManaLeechGainRate = true,
+	EnergyShieldRegenRecovery = true,
+	EnergyShieldLeechGainRate = true,
+	NetESSustain = true,
+	LifeRegenRecovery = true,
+	DeflectionRating = true,
+	DeflectChance = true,
+	EffectiveBlockChance = true,
+	FireResistOverCap = true,
+	ColdResistOverCap = true,
+	LightningResistOverCap = true,
+	ChaosResistOverCap = true,
+	CritExtraDamageReduction = true,
+}
+
+local function compact_metrics_snapshot(m)
+	local c = {}
+	for k, v in pairs(m or {}) do
+		if not (OPTIONAL_ZERO_METRICS[k] and v == 0) then
+			if k == "LifeUnreserved" and v == m.Life then
+			elseif k == "ManaUnreserved" and v == m.Mana then
+			elseif k == "EnergyShieldRecoveryCap" and v == m.EnergyShield then
+			elseif k == "TotalDPS" and v == m.CombinedDPS then
+			else
+				c[k] = v
+			end
+		end
+	end
+	return c
+end
+
+local function key_after_summary(m)
+	return {
+		CombinedDPS = m.CombinedDPS,
+		TotalEHP = m.TotalEHP,
+		Life = m.Life,
+		EnergyShield = m.EnergyShield,
+		Mana = m.Mana,
+		Armour = m.Armour,
+		Evasion = m.Evasion,
+		Spirit = m.Spirit,
+		SpiritUnreserved = m.SpiritUnreserved,
+		FireResist = m.FireResist,
+		ColdResist = m.ColdResist,
+		LightningResist = m.LightningResist,
+		ChaosResist = m.ChaosResist,
+		NetManaSustain = m.NetManaSustain,
+		Str = m.Str,
+		ReqStr = m.ReqStr,
+		Dex = m.Dex,
+		ReqDex = m.ReqDex,
+		Int = m.Int,
+		ReqInt = m.ReqInt,
+	}
+end
+
+local function metric_delta(after, before, compact_list)
 	local d = {}
 	for k, v in pairs(after) do
 		local b = before[k] or 0
 		if math.abs(v - b) > 1e-6 then
-			d[k] = v - b
+			d[k] = round_metric(k, v - b)
 		end
+	end
+	if compact_list then
+		if d.CombinedDPS then
+			d.TotalDPS = nil
+			d.AverageDamage = nil
+			if math.abs(d.TotalDotDPS or 0) < math.abs(d.CombinedDPS) * 0.15 then
+				d.TotalDotDPS = nil
+			end
+		end
+		if d.Life and d.LifeUnreserved == d.Life then d.LifeUnreserved = nil end
+		if d.Mana and d.ManaUnreserved == d.Mana then d.ManaUnreserved = nil end
+		if d.EnergyShield and d.EnergyShieldRecoveryCap == d.EnergyShield then d.EnergyShieldRecoveryCap = nil end
+		if not d.FireResist then d.FireResistOverCap = nil end
+		if not d.ColdResist then d.ColdResistOverCap = nil end
+		if not d.LightningResist then d.LightningResistOverCap = nil end
+		if not d.ChaosResist then d.ChaosResistOverCap = nil end
 	end
 	return d
 end
@@ -177,15 +299,15 @@ local function skill_groups_summary()
 end
 
 local FIXED_CAMPAIGN_QUESTS = {
-	{ key = "questAct 1ClearfellBeira", label = "Act 1 (Clearfell): Beira", reward = "+10% Cold Resistance", spirit = 0 },
-	{ key = "questAct 1FreythornKing In The Mists", label = "Act 1 (Freythorn): King in the Mists", reward = "+30 Spirit", spirit = 30 },
-	{ key = "questAct 1Ogham ManorCandlemass", label = "Act 1 (Ogham Manor): Candlemass", reward = "+20 Maximum Life", spirit = 0 },
-	{ key = "questAct 2Spires of DesharSisters of Garukhan Shrine", label = "Act 2 (Spires of Deshar): Sisters of Garukhan", reward = "+10% Lightning Resistance", spirit = 0 },
-	{ key = "questAct 3Azak BogIgnagduk", label = "Act 3 (Azak Bog): Ignagduk", reward = "+30 Spirit", spirit = 30 },
-	{ key = "questAct 3Jiquani's MachinariumBlackjaw", label = "Act 3 (Jiquani's Machinarium): Blackjaw", reward = "+10% Fire Resistance", spirit = 0 },
-	{ key = "questAct 4Eye of HinekoraSilent Hall", label = "Act 4 (Eye of Hinekora): Silent Hall", reward = "+5% Maximum Mana", spirit = 0 },
-	{ key = "questInterlude 2Khari CrossingMolten Shrine", label = "Interlude 2 (Khari Crossing): Molten Shrine", reward = "+5% Maximum Life", spirit = 0 },
-	{ key = "questInterlude 3Kriar VillageLythara", label = "Interlude 3 (Kriar Village): Lythara", reward = "+40 Spirit", spirit = 40 },
+	{ key = "questAct 1ClearfellBeira", node_id = 34570, label = "Act 1 (Clearfell): Beira", reward = "+10% Cold Resistance", spirit = 0 },
+	{ key = "questAct 1FreythornKing In The Mists", node_id = 46213, label = "Act 1 (Freythorn): King in the Mists", reward = "+30 Spirit", spirit = 30 },
+	{ key = "questAct 1Ogham ManorCandlemass", node_id = 17386, label = "Act 1 (Ogham Manor): Candlemass", reward = "+20 Maximum Life", spirit = 0 },
+	{ key = "questAct 2Spires of DesharSisters of Garukhan Shrine", node_id = 49308, label = "Act 2 (Spires of Deshar): Sisters of Garukhan", reward = "+10% Lightning Resistance", spirit = 0 },
+	{ key = "questAct 3Azak BogIgnagduk", node_id = 14354, label = "Act 3 (Azak Bog): Ignagduk", reward = "+30 Spirit", spirit = 30 },
+	{ key = "questAct 3Jiquani's MachinariumBlackjaw", node_id = 49123, label = "Act 3 (Jiquani's Machinarium): Blackjaw", reward = "+10% Fire Resistance", spirit = 0 },
+	{ key = "questAct 4Eye of HinekoraSilent Hall", node_id = 9654, label = "Act 4 (Eye of Hinekora): Silent Hall", reward = "+5% Maximum Mana", spirit = 0 },
+	{ key = "questInterlude 2Khari CrossingMolten Shrine", node_id = 48343, label = "Interlude 2 (Khari Crossing): Molten Shrine", reward = "+5% Maximum Life", spirit = 0 },
+	{ key = "questInterlude 3Kriar VillageLythara", node_id = 55625, label = "Interlude 3 (Kriar Village): Lythara", reward = "+40 Spirit", spirit = 40 },
 }
 
 local TWO_HAND_BLOCKING_TYPES = {
@@ -223,26 +345,90 @@ end
 
 local function ensure_permanent_campaign_quests(auto_enable)
 	local cfg_input = (build.configTab and build.configTab.input) or nil
-	if not cfg_input then return {} end
+	local spec = build.spec
 	build._aiAutoQuests = build._aiAutoQuests or {}
-	local changed = false
+	local cfg_changed = false
+	local spec_changed = false
 	if auto_enable ~= false and (tonumber(build.characterLevel) or 1) >= 65 then
 		for _, q in ipairs(FIXED_CAMPAIGN_QUESTS) do
-			if cfg_input[q.key] ~= true then
+			if cfg_input and cfg_input[q.key] ~= true then
 				cfg_input[q.key] = true
 				build._aiAutoQuests[q.key] = true
-				changed = true
+				cfg_changed = true
+			end
+			-- PoB2 1.0+ moved permanent campaign rewards to detached isQuestReward passive nodes.
+			local qnode = (spec and spec.nodes and q.node_id) and spec.nodes[q.node_id] or nil
+			if qnode and not qnode.alloc and qnode.isQuestReward and qnode.isFreeAllocate and not qnode.isMultipleChoiceVariant then
+				spec:AllocNode(qnode, { qnode })
+				build._aiAutoQuests[q.key] = true
+				spec_changed = true
 			end
 		end
 	end
-	if changed and build.configTab and build.configTab.BuildModList then
+	if cfg_changed and build.configTab and build.configTab.BuildModList then
 		build.configTab:BuildModList()
+	end
+	if spec_changed and spec and spec.BuildAllDependsAndPaths then
+		spec:BuildAllDependsAndPaths()
 	end
 	return build._aiAutoQuests
 end
 
+local function get_standing_resists_no_charms(cur_metrics)
+	local active_set = build.itemsTab and build.itemsTab.itemSets[build.itemsTab.activeItemSetId]
+	if not active_set then
+		return {
+			FireResist = cur_metrics.FireResist,
+			ColdResist = cur_metrics.ColdResist,
+			LightningResist = cur_metrics.LightningResist,
+			ChaosResist = cur_metrics.ChaosResist,
+			active_charms_toggled = 0,
+		}
+	end
+	local toggled = {}
+	for _, cname in ipairs({ "Charm 1", "Charm 2", "Charm 3" }) do
+		local cslot = active_set[cname]
+		if type(cslot) == "table" and cslot.active and (cslot.selItemId or 0) > 0 then
+			cslot.active = false
+			local ui_c = build.itemsTab.slots and build.itemsTab.slots[cname]
+			if ui_c and ui_c.active then
+				ui_c.active = false
+				toggled[#toggled + 1] = { slot = cslot, ui = ui_c }
+			else
+				toggled[#toggled + 1] = { slot = cslot }
+			end
+		end
+	end
+	if #toggled == 0 then
+		return {
+			FireResist = cur_metrics.FireResist,
+			ColdResist = cur_metrics.ColdResist,
+			LightningResist = cur_metrics.LightningResist,
+			ChaosResist = cur_metrics.ChaosResist,
+			active_charms_toggled = 0,
+		}
+	end
+	if build.itemsTab.PopulateSlots then build.itemsTab:PopulateSlots() end
+	local _, st_out = recalc_build()
+	local res = {
+		FireResist = round_num(num(st_out.FireResist), 0),
+		ColdResist = round_num(num(st_out.ColdResist), 0),
+		LightningResist = round_num(num(st_out.LightningResist), 0),
+		ChaosResist = round_num(num(st_out.ChaosResist), 0),
+		active_charms_toggled = #toggled,
+	}
+	for _, entry in ipairs(toggled) do
+		entry.slot.active = true
+		if entry.ui then entry.ui.active = true end
+	end
+	if build.itemsTab.PopulateSlots then build.itemsTab:PopulateSlots() end
+	recalc_build()
+	return res
+end
+
 function M.get_full_state(params)
 	params = params or {}
+	local compact = params.compact ~= false
 	local auto_map = ensure_permanent_campaign_quests(params.auto_enable_campaign_quests ~= false)
 	local env, out = recalc_build()
 	local spec = build.spec
@@ -251,7 +437,7 @@ function M.get_full_state(params)
 	for _, n in pairs(spec.allocNodes or {}) do
 		if n.ascendancyName then
 			used_asc = used_asc + 1
-		elseif not n.isProxy then
+		elseif not n.isProxy and not n.isFreeAllocate and not n.isQuestReward then
 			used_tree = used_tree + 1
 		end
 		if n.allocMode == 1 then
@@ -271,15 +457,26 @@ function M.get_full_state(params)
 			if type(slot) == "table" and slot.selItemId and slot.selItemId > 0 then
 				local item = build.itemsTab.items[slot.selItemId]
 				if item then
-					gear[#gear + 1] = {
-						slot = slot_name,
-						id = item.id,
-						name = item.name,
-						baseName = item.baseName,
-						rarity = item.rarity,
-						type = item.type,
-						corrupted = item.corrupted == true,
-					}
+					if compact then
+						gear[#gear + 1] = {
+							slot = slot_name,
+							name = item.name,
+							baseName = item.baseName,
+							rarity = item.rarity,
+							quality = item.quality or 0,
+							corrupted = item.corrupted == true or nil,
+						}
+					else
+						gear[#gear + 1] = {
+							slot = slot_name,
+							id = item.id,
+							name = item.name,
+							baseName = item.baseName,
+							rarity = item.rarity,
+							type = item.type,
+							corrupted = item.corrupted == true,
+						}
+					end
 				end
 			end
 		end
@@ -313,6 +510,7 @@ function M.get_full_state(params)
 		end
 	end
 	local metrics = collect_rich_metrics(out)
+	local standing_res = get_standing_resists_no_charms(metrics)
 	local campaign_spirit = {
 		expectedTotal = 100,
 		enabledTotal = enabled_spirit,
@@ -320,14 +518,38 @@ function M.get_full_state(params)
 		autoEnabledCount = auto_enabled_count,
 		effectiveSpirit = (metrics.Spirit or 0) + missing_spirit,
 		effectiveSpiritUnreserved = (metrics.SpiritUnreserved or 0) + missing_spirit,
-		quests = spirit_quest_list,
-		allFixedQuests = all_fixed_quests,
+		quests = (not compact) and spirit_quest_list or nil,
+		allFixedQuests = (not compact) and all_fixed_quests or nil,
 	}
 	local w1_policy = get_weapon1_offhand_policy()
 
+	local skills_out
+	if compact then
+		skills_out = {}
+		for _, sg in ipairs(skill_groups_summary()) do
+			if sg.enabled then
+				local gem_names = {}
+				for _, g in ipairs(sg.gems or {}) do
+					if g.enabled then
+						gem_names[#gem_names + 1] = g.is_support and g.name or string.format("%s (%d/%d)", g.name, g.level or 1, g.quality or 0)
+					end
+				end
+				if #gem_names > 0 then
+					skills_out[#skills_out + 1] = {
+						index = sg.index,
+						is_main = sg.is_main or nil,
+						gems = table.concat(gem_names, " + "),
+					}
+				end
+			end
+		end
+	else
+		skills_out = skill_groups_summary()
+	end
+
 	return {
 		buildName = build.buildName or "",
-		dbFileName = build.dbFileName or "",
+		dbFileName = (not compact) and (build.dbFileName or "") or nil,
 		level = build.characterLevel,
 		className = spec.curClassName,
 		ascendClassName = spec.curAscendClassName,
@@ -341,21 +563,24 @@ function M.get_full_state(params)
 		weaponSet1Count = ws1,
 		weaponSet2Count = ws2,
 		weapon1OffhandPolicy = w1_policy,
-		metrics = metrics,
+		metrics = compact and compact_metrics_snapshot(metrics) or metrics,
+		standingResistsNoCharms = standing_res,
 		campaignSpiritQuests = campaign_spirit,
-		skills = skill_groups_summary(),
+		skills = skills_out,
 		equipment = gear,
 	}
 end
 
 function M.search_tree_nodes(params)
+	params = params or {}
+	local compact = params.compact ~= false
 	local env, base_out = recalc_build()
 	local baseline = collect_rich_metrics(base_out)
 	local spec = build.spec
 	local query = params.query and tostring(params.query):lower() or ""
-	local max_depth = params.max_depth ~= nil and tonumber(params.max_depth) or 10
+	local max_depth = tonumber(params.max_depth or params.max_distance) or 10
 	local max_eval = tonumber(params.max_evaluate) or 120
-	local limit = tonumber(params.limit) or 25
+	local limit = tonumber(params.limit or params.top_n) or (compact and 10 or 25)
 	local eval_mode = params.eval_mode == "single" and "single" or "path"
 	local sort_by = params.sort_by or "CombinedDPS"
 	local weights = params.weights
@@ -443,15 +668,17 @@ function M.search_tree_nodes(params)
 			end
 			local out = calcFunc({ addNodes = override_nodes }, (baseline.FullDPS or 0) > 0)
 			local after = collect_rich_metrics(out)
-			local delta = metric_delta(after, baseline)
+			local delta = metric_delta(after, baseline, compact)
 			local raw_score = score_metrics(delta, sort_by, weights)
 			local cost = math.max(1, #path_ids)
-			entry.point_cost = cost
-			entry.path_node_ids = path_ids
-			entry.delta = delta
-			entry.score = per_point and (raw_score / cost) or raw_score
-			entry.raw_score = raw_score
-			results[#results + 1] = entry
+			if not compact or next(delta) ~= nil or raw_score ~= 0 then
+				entry.point_cost = cost
+				entry.path_node_ids = path_ids
+				entry.delta = delta
+				entry.score = round_num(per_point and (raw_score / cost) or raw_score, 1)
+				entry.raw_score = round_num(raw_score, 1)
+				results[#results + 1] = entry
+			end
 		elseif not do_eval then
 			entry.score = -c.dist
 			results[#results + 1] = entry
@@ -459,10 +686,12 @@ function M.search_tree_nodes(params)
 	end
 
 	table.sort(results, function(a, b)
-		return (a.score or 0) > (b.score or 0)
+		if (a.score or 0) ~= (b.score or 0) then
+			return (a.score or 0) > (b.score or 0)
+		end
+		return (a.point_cost or 99) < (b.point_cost or 99)
 	end)
 
-	local compact = params.compact == true
 	local trimmed = {}
 	for i = 1, math.min(limit, #results) do
 		local r = results[i]
@@ -509,18 +738,20 @@ function M.search_tree_nodes(params)
 end
 
 function M.audit_allocated_nodes(params)
+	params = params or {}
+	local compact = params.compact ~= false
 	local env, base_out = recalc_build()
 	local baseline = collect_rich_metrics(base_out)
 	local spec = build.spec
 	local sort_by = params.sort_by or "CombinedDPS"
 	local weights = params.weights
 	local max_refund = tonumber(params.max_refund_cost) or 6
-	local limit = tonumber(params.limit) or 30
+	local limit = tonumber(params.limit or params.top_n) or (compact and 12 or 30)
 	local calcFunc = build.calcsTab:GetMiscCalculator()
 
 	local entries = {}
 	for node_id, node in pairs(spec.allocNodes or {}) do
-		if node.alloc and not node.isProxy and not node.ascendancyName and not env.grantedPassives[node_id] and node.modKey ~= "" then
+		if node.alloc and not node.isProxy and not node.isFreeAllocate and not node.isQuestReward and not node.ascendancyName and not env.grantedPassives[node_id] and node.modKey ~= "" then
 			local dep_count = #(node.depends or {})
 			if dep_count >= 1 and dep_count <= max_refund then
 				local remove_map = {}
@@ -532,18 +763,18 @@ function M.audit_allocated_nodes(params)
 				local out = calcFunc({ removeNodes = remove_map }, (baseline.FullDPS or 0) > 0)
 				local after = collect_rich_metrics(out)
 				-- Loss caused by removing = baseline - after
-				local loss = metric_delta(baseline, after)
+				local loss = metric_delta(baseline, after, compact)
 				local loss_score = score_metrics(loss, sort_by, weights)
 				entries[#entries + 1] = {
 					id = node_id,
 					name = node.dn or "",
 					type = node_type_label(node),
-					alloc_mode = node.allocMode or 0,
+					alloc_mode = (node.allocMode and node.allocMode > 0) and node.allocMode or nil,
 					refund_points = #dep_ids,
-					depends_ids = dep_ids,
+					depends_ids = (#dep_ids > 1 or not compact) and dep_ids or nil,
 					stats = node.sd or {},
 					loss_on_remove = loss,
-					loss_per_point = loss_score / math.max(1, #dep_ids),
+					loss_per_point = round_num(loss_score / math.max(1, #dep_ids), 1),
 				}
 			end
 		end
@@ -554,7 +785,6 @@ function M.audit_allocated_nodes(params)
 		return a.loss_per_point < b.loss_per_point
 	end)
 
-	local compact = params.compact == true
 	local trimmed = {}
 	for i = 1, math.min(limit, #entries) do
 		trimmed[i] = entries[i]
@@ -576,13 +806,15 @@ function M.audit_allocated_nodes(params)
 end
 
 function M.scan_anoints(params)
+	params = params or {}
+	local compact = params.compact ~= false
 	local env, base_out = recalc_build()
 	local baseline = collect_rich_metrics(base_out)
 	local spec = build.spec
 	local query = params.query and tostring(params.query):lower() or ""
 	local sort_by = params.sort_by or "CombinedDPS"
 	local weights = params.weights
-	local limit = tonumber(params.limit) or 25
+	local limit = tonumber(params.limit or params.top_n) or (compact and 10 or 25)
 	local calcFunc = build.calcsTab:GetMiscCalculator()
 
 	local results = {}
@@ -590,16 +822,18 @@ function M.scan_anoints(params)
 		if node.type == "Notable" and not node.alloc and not node.ascendancyName and node.modKey ~= "" and matches_query(node, query) then
 			local out = calcFunc({ addNodes = { [node] = true } }, (baseline.FullDPS or 0) > 0)
 			local after = collect_rich_metrics(out)
-			local delta = metric_delta(after, baseline)
+			local delta = metric_delta(after, baseline, compact)
 			local sc = score_metrics(delta, sort_by, weights)
-			results[#results + 1] = {
-				id = node_id,
-				name = node.dn or "",
-				stats = node.sd or {},
-				recipes = node.recipes,
-				delta = delta,
-				score = sc,
-			}
+			if not compact or query ~= "" or sc > 0 or next(delta) ~= nil then
+				results[#results + 1] = {
+					id = node_id,
+					name = node.dn or "",
+					stats = node.sd or {},
+					recipes = node.recipes,
+					delta = delta,
+					score = round_num(sc, 1),
+				}
+			end
 		end
 	end
 
@@ -607,7 +841,6 @@ function M.scan_anoints(params)
 		return a.score > b.score
 	end)
 
-	local compact = params.compact == true
 	local trimmed = {}
 	for i = 1, math.min(limit, #results) do
 		trimmed[i] = results[i]
@@ -692,7 +925,7 @@ function M.simulate_tree_mutation(params)
 		recalc_build()
 	end
 
-	if params.compact == true then
+	if params.compact ~= false then
 		return {
 			compact = true,
 			committed = commit,
@@ -701,8 +934,9 @@ function M.simulate_tree_mutation(params)
 			added_ids = added_ids,
 			after_dps = after.CombinedDPS,
 			after_ehp = after.TotalEHP,
+			after_key = key_after_summary(after),
 			delta = delta,
-			share_code = share_code,
+			share_code = params.include_export and share_code or nil,
 			xml = params.include_xml and xml_text or nil,
 		}
 	end
@@ -734,11 +968,13 @@ function M.export_build(params)
 end
 
 function M.query_craft_data(params)
+	params = params or {}
+	local compact = params.compact ~= false
 	local kind = tostring(params.kind or "mods")
 	local query = params.query and tostring(params.query):lower() or ""
 	local tag_filter = params.tag and tostring(params.tag):lower() or nil
 	local mod_type_filter = params.affix_type and tostring(params.affix_type):lower() or nil
-	local limit = tonumber(params.limit) or 40
+	local limit = tonumber(params.limit or params.top_n) or (compact and 20 or 40)
 	local results = {}
 
 	if kind == "bases" then
@@ -749,7 +985,7 @@ function M.query_craft_data(params)
 			local match_t = not tag_filter or (base.tags and base.tags[tag_filter]) or btype == tag_filter
 			if match_q and match_t then
 				results[#results + 1] = {
-					id = base_id,
+					id = (not compact) and base_id or nil,
 					name = base.name,
 					type = base.type,
 					socketLimit = base.socketLimit,
@@ -757,21 +993,32 @@ function M.query_craft_data(params)
 					req = base.req,
 					weapon = base.weapon,
 					armour = base.armour,
-					tags = base.tags,
+					tags = (not compact) and base.tags or nil,
 				}
 			end
 		end
 		table.sort(results, function(a, b) return (a.name or "") < (b.name or "") end)
 	elseif kind == "runes" then
 		for rune_id, rune in pairs(data.itemMods and data.itemMods.Runes or {}) do
-			local text = table.concat(rune, " | ")
+			local slot_lines = {}
+			if type(rune) == "table" and #rune > 0 then
+				slot_lines = { unpack(rune) }
+			elseif type(rune) == "table" then
+				for sk, sv in pairs(rune) do
+					if type(sv) == "table" and #sv > 0 then
+						slot_lines[#slot_lines + 1] = tostring(sk) .. ": " .. table.concat(sv, "; ")
+					end
+				end
+				table.sort(slot_lines)
+			end
+			local text = table.concat(slot_lines, " | ")
 			if query == "" or rune_id:lower():find(query, 1, true) or text:lower():find(query, 1, true) then
 				results[#results + 1] = {
 					id = rune_id,
 					type = rune.type,
-					lines = { unpack(rune) },
-					weightKey = rune.weightKey,
-					modTags = rune.modTags,
+					lines = slot_lines,
+					weightKey = (not compact) and rune.weightKey or nil,
+					modTags = (not compact) and rune.modTags or nil,
 				}
 			end
 		end
@@ -836,8 +1083,8 @@ function M.query_craft_data(params)
 					level = mod.level,
 					spawn_weight = spawn_weight,
 					lines = lines,
-					weightKey = mod.weightKey,
-					weightVal = mod.weightVal,
+					weightKey = (not compact) and mod.weightKey or nil,
+					weightVal = (not compact) and mod.weightVal or nil,
 					modTags = mod.modTags,
 				}
 			end
@@ -876,7 +1123,152 @@ function M.load_build_raw(params)
 	return M.get_full_state()
 end
 
+local CATALYST_NAME_TO_ID = {
+	["flesh"] = 1, ["life"] = 1,
+	["neural"] = 2, ["mana"] = 2,
+	["carapace"] = 3, ["defence"] = 3, ["defences"] = 3,
+	["uul-netol's"] = 4, ["uul-netol"] = 4, ["physical"] = 4,
+	["xoph's"] = 5, ["xoph"] = 5, ["fire"] = 5,
+	["tul's"] = 6, ["tul"] = 6, ["cold"] = 6,
+	["esh's"] = 7, ["esh"] = 7, ["lightning"] = 7,
+	["chayula's"] = 8, ["chayula"] = 8, ["chaos"] = 8,
+	["reaver"] = 9, ["attack"] = 9,
+	["sibilant"] = 10, ["caster"] = 10,
+	["skittering"] = 11, ["speed"] = 11,
+	["adaptive"] = 12, ["attribute"] = 12, ["attributes"] = 12,
+	["necrotic"] = 13, ["minion"] = 13,
+}
+
+local function infer_mod_tags_for_line(ln)
+	local l = tostring(ln or ""):lower()
+	local tags = {}
+	local function add_t(t) tags[#tags + 1] = t end
+	if l:find("life", 1, true) then add_t("life") end
+	if l:find("mana", 1, true) then add_t("mana") end
+	if l:find("armour", 1, true) or l:find("evasion", 1, true) or l:find("energy shield", 1, true) then add_t("defences") end
+	if l:find("physical", 1, true) then add_t("physical") end
+	if l:find("fire", 1, true) or l:find("all elemental resistances", 1, true) or l:find("elemental damage", 1, true) then add_t("fire") end
+	if l:find("cold", 1, true) or l:find("all elemental resistances", 1, true) or l:find("elemental damage", 1, true) then add_t("cold") end
+	if l:find("lightning", 1, true) or l:find("all elemental resistances", 1, true) or l:find("elemental damage", 1, true) then add_t("lightning") end
+	if l:find("chaos", 1, true) then add_t("chaos") end
+	if l:find("to attacks", 1, true) or l:find("attack speed", 1, true) or l:find("accuracy", 1, true) then add_t("attack") end
+	if l:find("cast speed", 1, true) or l:find("spell", 1, true) then add_t("caster") end
+	if l:find("speed", 1, true) then add_t("speed") end
+	if l:find("strength", 1, true) or l:find("dexterity", 1, true) or l:find("intelligence", 1, true) or l:find("all attributes", 1, true) then add_t("attribute") end
+	if l:find("minion", 1, true) then add_t("minion") end
+	return tags
+end
+
+-- Declaratively patch an equipped slot item (Quality, Runes, Anoint, Catalyst, or Mod edits) without reading raw XML.
+local function resolve_or_patch_item_text(item_set, slot_name, patch)
+	local raw_txt = tostring(patch.item_text or "")
+	local has_patches = (patch.quality ~= nil) or (patch.set_quality ~= nil) or (type(patch.runes) == "table")
+		or (patch.anoint ~= nil) or (patch.catalyst ~= nil) or (type(patch.add_mods) == "table")
+		or (type(patch.remove_mods_matching) == "table")
+
+	if raw_txt ~= "" and not has_patches then
+		return raw_txt
+	end
+
+	local base_raw = raw_txt
+	if base_raw == "" then
+		local slot = item_set and item_set[slot_name]
+		local cur_id = slot and slot.selItemId or 0
+		local cur_item = (cur_id and cur_id > 0) and build.itemsTab.items[cur_id] or nil
+		if not cur_item then
+			error({ code = "EMPTY_SLOT_FOR_PATCH", message = "Slot '" .. tostring(slot_name) .. "' has no equipped item to patch; provide item_text." })
+		end
+		base_raw = cur_item:BuildRaw()
+	end
+
+	local copy = new("Item"):Item(base_raw)
+	if not copy or not copy.base then
+		error({ code = "ITEM_PARSE_FAILED", message = "Could not parse base item for slot " .. tostring(slot_name) })
+	end
+
+	local q_val = patch.quality ~= nil and tonumber(patch.quality) or (patch.set_quality ~= nil and tonumber(patch.set_quality) or nil)
+	if q_val ~= nil then
+		copy.quality = q_val
+	end
+
+	if patch.sockets ~= nil then
+		copy.itemSocketCount = tonumber(patch.sockets) or copy.itemSocketCount
+	end
+
+	if type(patch.runes) == "table" then
+		if (copy.itemSocketCount or 0) < #patch.runes then
+			copy.itemSocketCount = #patch.runes
+		end
+		copy.runes = {}
+		for i = 1, copy.itemSocketCount do
+			copy.runes[i] = patch.runes[i] or "None"
+		end
+		copy:UpdateRunes()
+	end
+
+	if patch.anoint ~= nil then
+		local an_name = tostring(patch.anoint):gsub("^Allocates%s+", "")
+		local kept = {}
+		for _, ml in ipairs(copy.enchantModLines or {}) do
+			if not tostring(ml.line or ""):match("^Allocates%s+") then
+				kept[#kept + 1] = ml
+			end
+		end
+		if an_name ~= "" then
+			kept[#kept + 1] = { line = "Allocates " .. an_name, enchant = true, implicit = true }
+		end
+		copy.enchantModLines = kept
+	end
+
+	if patch.catalyst ~= nil then
+		local cname = tostring(patch.catalyst):lower():gsub("%s*catalyst$", ""):gsub("^%s+", ""):gsub("%s+$", "")
+		local cid = CATALYST_NAME_TO_ID[cname]
+		if cid then
+			copy.catalyst = cid
+			copy.catalystQuality = tonumber(patch.catalyst_quality) or 20
+			for _, ml in ipairs(copy.explicitModLines or {}) do
+				if not ml.modTags or #ml.modTags == 0 then
+					ml.modTags = infer_mod_tags_for_line(ml.line)
+				end
+			end
+		end
+	end
+
+	if type(patch.remove_mods_matching) == "table" and #patch.remove_mods_matching > 0 then
+		local kept = {}
+		for _, ml in ipairs(copy.explicitModLines or {}) do
+			local drop = false
+			local ll = tostring(ml.line or ""):lower()
+			for _, pat in ipairs(patch.remove_mods_matching) do
+				if ll:find(tostring(pat):lower(), 1, true) then
+					drop = true
+					break
+				end
+			end
+			if not drop then kept[#kept + 1] = ml end
+		end
+		copy.explicitModLines = kept
+	end
+
+	if type(patch.add_mods) == "table" then
+		for _, ln in ipairs(patch.add_mods) do
+			local clean = tostring(ln or "")
+			if clean ~= "" then
+				table.insert(copy.explicitModLines, {
+					line = clean,
+					crafted = true,
+					modTags = infer_mod_tags_for_line(clean),
+				})
+			end
+		end
+	end
+
+	return copy:BuildRaw()
+end
+
 function M.evaluate_custom_mods(params)
+	params = params or {}
+	local compact = params.compact ~= false
 	local lines = params.mod_lines
 	if type(lines) ~= "table" or #lines == 0 then
 		error({ code = "INVALID_PARAMS", message = "mod_lines array is required" })
@@ -891,7 +1283,7 @@ function M.evaluate_custom_mods(params)
 	build.configTab:BuildModList()
 	local _, after_out = recalc_build()
 	local after = collect_rich_metrics(after_out)
-	local delta = metric_delta(after, baseline)
+	local delta = metric_delta(after, baseline, false)
 
 	local commit = params.commit == true
 	if not commit then
@@ -900,6 +1292,15 @@ function M.evaluate_custom_mods(params)
 		end
 		build.configTab:BuildModList()
 		recalc_build()
+	end
+	if compact then
+		return {
+			compact = true,
+			committed = commit,
+			mod_lines = lines,
+			after_key = key_after_summary(after),
+			delta = delta,
+		}
 	end
 	return {
 		committed = commit,
@@ -911,10 +1312,11 @@ function M.evaluate_custom_mods(params)
 end
 
 function M.evaluate_item_text(params)
-	local item_text = tostring(params.item_text or "")
+	params = params or {}
+	local compact = params.compact ~= false
 	local slot_name = tostring(params.slot_name or params.slot or "")
-	if item_text == "" or slot_name == "" then
-		error({ code = "INVALID_PARAMS", message = "item_text and slot_name are required" })
+	if slot_name == "" then
+		error({ code = "INVALID_PARAMS", message = "slot_name (or slot) is required" })
 	end
 	local _, base_out = recalc_build()
 	local baseline = collect_rich_metrics(base_out)
@@ -924,6 +1326,11 @@ function M.evaluate_item_text(params)
 	local slot = active_set and active_set[slot_name]
 	if not slot then
 		error({ code = "INVALID_SLOT", message = "Unknown slot: " .. slot_name })
+	end
+
+	local item_text = resolve_or_patch_item_text(active_set, slot_name, params)
+	if item_text == "" then
+		error({ code = "INVALID_PARAMS", message = "Provide item_text or declarative patch fields (quality, runes, anoint, catalyst, add_mods)" })
 	end
 
 	local prev_item_id = slot.selItemId or 0
@@ -967,21 +1374,33 @@ function M.evaluate_item_text(params)
 
 	local _, after_out = recalc_build()
 	local after = collect_rich_metrics(after_out)
-	local delta = metric_delta(after, baseline)
+	local delta = metric_delta(after, baseline, false)
 	local equip_warnings = {}
-	if after.Str < after.ReqStr then equip_warnings[#equip_warnings + 1] = string.format("Missing Str (%d < %d)", after.Str, after.ReqStr) end
-	if after.Dex < after.ReqDex then equip_warnings[#equip_warnings + 1] = string.format("Missing Dex (%d < %d)", after.Dex, after.ReqDex) end
-	if after.Int < after.ReqInt then equip_warnings[#equip_warnings + 1] = string.format("Missing Int (%d < %d)", after.Int, after.ReqInt) end
+	local preexisting_warnings = {}
+	local equip_valid = true
+	for _, pair in ipairs({ { "Str", "ReqStr" }, { "Dex", "ReqDex" }, { "Int", "ReqInt" } }) do
+		local st, rq = pair[1], pair[2]
+		local base_def = (baseline[rq] or 0) - (baseline[st] or 0)
+		local after_def = (after[rq] or 0) - (after[st] or 0)
+		if after_def > 0 then
+			local msg = string.format("Missing %s (%d < %d)", st, after[st], after[rq])
+			if base_def <= 0 or after_def > base_def then
+				equip_warnings[#equip_warnings + 1] = msg
+				equip_valid = false
+			else
+				preexisting_warnings[#preexisting_warnings + 1] = msg .. " (pre-existing)"
+			end
+		end
+	end
 	for _, r in ipairs({ "FireResist", "ColdResist", "LightningResist" }) do
 		if (baseline[r] or 0) >= 75 and (after[r] or 0) < 75 then
 			equip_warnings[#equip_warnings + 1] = string.format("%s uncapped (%d%%)", r, after[r] or 0)
 		end
 	end
-	local equip_valid = (after.Str >= after.ReqStr) and (after.Dex >= after.ReqDex) and (after.Int >= after.ReqInt)
 
 	local commit = params.commit == true
 	local share_code = nil
-	if commit or params.include_export then
+	if params.include_export then
 		local xml_text = build:SaveDB("ai-draft")
 		if xml_text then
 			share_code = common_base64.encode(Deflate(xml_text)):gsub("+", "-"):gsub("/", "_")
@@ -1002,10 +1421,28 @@ function M.evaluate_item_text(params)
 		recalc_build()
 	end
 
+	if compact then
+		return {
+			compact = true,
+			committed = commit,
+			equip_valid = equip_valid,
+			equip_warnings = #equip_warnings > 0 and equip_warnings or nil,
+			preexisting_warnings = #preexisting_warnings > 0 and preexisting_warnings or nil,
+			slot_name = slot_name,
+			item_name = new_item.name,
+			base_name = new_item.baseName,
+			type = new_item.type,
+			after_key = key_after_summary(after),
+			delta = delta,
+			share_code = share_code,
+		}
+	end
+
 	return {
 		committed = commit,
 		equip_valid = equip_valid,
 		equip_warnings = equip_warnings,
+		preexisting_warnings = preexisting_warnings,
 		slot_name = slot_name,
 		item_name = new_item.name,
 		base_name = new_item.baseName,
@@ -1018,9 +1455,11 @@ function M.evaluate_item_text(params)
 end
 
 function M.list_uniques(params)
+	params = params or {}
+	local compact = params.compact ~= false
 	local query = params.query and tostring(params.query):lower() or ""
 	local type_filter = params.item_type and tostring(params.item_type):lower() or nil
-	local limit = tonumber(params.limit) or 30
+	local limit = tonumber(params.limit or params.top_n) or (compact and 15 or 30)
 	local results = {}
 	for cat, list in pairs(data.uniques or {}) do
 		if type(list) == "table" then
@@ -1033,13 +1472,30 @@ function M.list_uniques(params)
 					local base = data.itemBases[base_line]
 					local itype = base and base.type and base.type:lower() or ""
 					if not type_filter or itype == type_filter or cat:lower() == type_filter or base_line:lower():find(type_filter, 1, true) then
-						results[#results + 1] = {
-							name = item_name,
-							base = base_line,
-							category = cat,
-							type = base and base.type or "",
-							raw = raw,
-						}
+						if compact then
+							local mods = {}
+							local lnum = 0
+							for ln in tostring(raw):gmatch("[^\r\n]+") do
+								lnum = lnum + 1
+								if lnum >= 3 and not ln:match("^Variant:") and not ln:match("^Implicits:") and not ln:match("^LevelReq:") and not ln:match("^Sockets:") then
+									mods[#mods + 1] = ln:gsub("%b{}", "")
+								end
+							end
+							results[#results + 1] = {
+								name = item_name,
+								base = base_line,
+								type = base and base.type or cat,
+								mods = mods,
+							}
+						else
+							results[#results + 1] = {
+								name = item_name,
+								base = base_line,
+								category = cat,
+								type = base and base.type or "",
+								raw = raw,
+							}
+						end
 					end
 				end
 			end
@@ -1094,7 +1550,7 @@ function M.get_tree_graph()
 					y = math.floor(n.y + 0.5),
 					k = kind,
 					dn = n.dn or "",
-					sd = (kind ~= "N" and kind ~= "ST" and kind ~= "AS") and (n.sd or {}) or nil,
+					sd = (kind ~= "ST" and kind ~= "AS" and n.sd and #n.sd > 0) and n.sd or nil,
 				}
 				for _, lid in ipairs(n.linkedId or {}) do
 					local oid = tonumber(lid)
@@ -1203,7 +1659,10 @@ end
 
 function M.get_report_bundle(params)
 	params = params or {}
-	local state = M.get_full_state(params)
+	local full_params = {}
+	for k, v in pairs(params) do full_params[k] = v end
+	full_params.compact = false
+	local state = M.get_full_state(full_params)
 	-- Enrich equipment with full mod lines & sockets
 	local rich_gear = {}
 	local active_set = build.itemsTab.itemSets[build.itemsTab.activeItemSetId]
@@ -1389,28 +1848,30 @@ function M.save_workspace_draft(params)
 			target_set_id = new_set.id
 			itemsTab:SetActiveItemSet(target_set_id)
 			for _, it_entry in ipairs(v.items) do
-				local s_name = tostring(it_entry.slot or "")
-				local s_txt = tostring(it_entry.item_text or "")
+				local s_name = tostring(it_entry.slot or it_entry.slot_name or "")
 				local slot_obj = new_set[s_name]
-				if slot_obj and s_txt ~= "" then
-					if s_name == "Weapon 2" then
-						local pol = get_weapon1_offhand_policy()
-						if pol.policy == "all" then
-							error({ code = "INCOMPATIBLE_OFFHAND_FOR_2H", message = "Variant '" .. v_title .. "' tried to equip Weapon 2 with 2H Weapon 1 (" .. tostring(pol.weapon1_base) .. ")" })
+				if slot_obj then
+					local s_txt = resolve_or_patch_item_text(new_set, s_name, it_entry)
+					if s_txt ~= "" then
+						if s_name == "Weapon 2" then
+							local pol = get_weapon1_offhand_policy()
+							if pol.policy == "all" then
+								error({ code = "INCOMPATIBLE_OFFHAND_FOR_2H", message = "Variant '" .. v_title .. "' tried to equip Weapon 2 with 2H Weapon 1 (" .. tostring(pol.weapon1_base) .. ")" })
+							end
 						end
-					end
-					local parsed = new("Item"):Item(s_txt)
-					if parsed and parsed.base then
-						parsed:NormaliseQuality()
-						parsed:BuildModList()
-						itemsTab:AddItem(parsed, true)
-						slot_obj.selItemId = parsed.id
-						local ui_s = itemsTab.slots and itemsTab.slots[s_name]
-						if ui_s then
-							if ui_s.SetSelItemId then
-								ui_s:SetSelItemId(parsed.id)
-							else
-								ui_s.selItemId = parsed.id
+						local parsed = new("Item"):Item(s_txt)
+						if parsed and parsed.base then
+							parsed:NormaliseQuality()
+							parsed:BuildModList()
+							itemsTab:AddItem(parsed, true)
+							slot_obj.selItemId = parsed.id
+							local ui_s = itemsTab.slots and itemsTab.slots[s_name]
+							if ui_s then
+								if ui_s.SetSelItemId then
+									ui_s:SetSelItemId(parsed.id)
+								else
+									ui_s.selItemId = parsed.id
+								end
 							end
 						end
 					end
@@ -1445,11 +1906,111 @@ function M.save_workspace_draft(params)
 	}
 end
 
+function M.analyze_build_in_lua(params)
+	params = params or {}
+	local top_n = tonumber(params.top_n) or 5
+	local state = M.get_full_state({ compact = true })
+	local m = state.metrics or {}
+
+	-- Compact equipped gear with full mods/runes/anoints so LLM never needs read_file on .xml
+	local compact_gear = {}
+	local bonded_count = 0
+	local active_set = build.itemsTab.itemSets[build.itemsTab.activeItemSetId]
+	local function summarize_item(slot_label, item)
+		if not item then return end
+		local mods = {}
+		for _, ml in ipairs(item.enchantModLines or {}) do
+			if ml.line and ml.line ~= "" and not ml.rune then
+				mods[#mods + 1] = "[enchant] " .. ml.line
+			end
+		end
+		for _, ml in ipairs(item.implicitModLines or {}) do
+			if ml.line and ml.line ~= "" then
+				mods[#mods + 1] = "[imp] " .. ml.line
+			end
+		end
+		for _, ml in ipairs(item.explicitModLines or {}) do
+			if ml.line and ml.line ~= "" then
+				mods[#mods + 1] = (ml.crafted and "[craft] " or (ml.desecrated and "[desec] " or "")) .. ml.line
+			end
+		end
+		for _, ml in ipairs(item.runeModLines or {}) do
+			if ml.bonded or tostring(ml.line or ""):match("^Bonded:") then
+				bonded_count = bonded_count + 1
+			end
+		end
+		local runes_names = {}
+		for i = 1, (item.itemSocketCount or 0) do
+			runes_names[i] = (item.runes and item.runes[i]) or "Empty"
+		end
+		compact_gear[#compact_gear + 1] = {
+			slot = slot_label,
+			name = item.name,
+			base = item.baseName,
+			rarity = item.rarity,
+			q = item.quality or 0,
+			corrupted = item.corrupted == true or nil,
+			sockets = (item.itemSocketCount and item.itemSocketCount > 0) and item.itemSocketCount or nil,
+			runes = #runes_names > 0 and runes_names or nil,
+			catalyst = (item.catalyst and item.catalyst > 0) and string.format("#%d(%d%%)", item.catalyst, item.catalystQuality or 0) or nil,
+			mods = mods,
+		}
+	end
+	if active_set then
+		for slot_name, slot in pairs(active_set) do
+			if type(slot) == "table" and slot.selItemId and slot.selItemId > 0 and not slot_name:find("Swap", 1, true) and not slot_name:find("Set 3", 1, true) then
+				summarize_item(slot_name, build.itemsTab.items[slot.selItemId])
+			end
+		end
+	end
+	for node_id, item_id in pairs(build.spec.jewels or {}) do
+		if item_id and item_id > 0 and build.spec.allocNodes[node_id] then
+			summarize_item("Jewel #" .. tostring(node_id), build.itemsTab.items[item_id])
+		end
+	end
+	table.sort(compact_gear, function(a, b) return a.slot < b.slot end)
+
+	-- Tree & Anoint quick scan in-memory (single pass, zero IPC overhead)
+	local weak = M.audit_allocated_nodes({ sort_by = "CombinedDPS", max_refund_cost = 3, limit = top_n, compact = true }).weakest_nodes
+	local top_dps = M.search_tree_nodes({ max_depth = 5, sort_by = "CombinedDPS", limit = top_n, compact = true }).results
+	local top_ehp = M.search_tree_nodes({ max_depth = 5, sort_by = "TotalEHP", limit = math.min(4, top_n), compact = true }).results
+	local top_anoints = M.scan_anoints({ sort_by = "CombinedDPS", limit = top_n, compact = true }).results
+
+	-- Automatic gap-fix node lookup if any attribute or resistance is below target
+	local gap_paths = {}
+	if (m.Str or 0) < (m.ReqStr or 0) then
+		gap_paths.Strength = M.search_tree_nodes({ query = "strength", max_depth = 4, sort_by = "Str", limit = 3, compact = true }).results
+	end
+	if (m.Dex or 0) < (m.ReqDex or 0) then
+		gap_paths.Dexterity = M.search_tree_nodes({ query = "dexterity", max_depth = 4, sort_by = "Dex", limit = 3, compact = true }).results
+	end
+	if (m.Int or 0) < (m.ReqInt or 0) then
+		gap_paths.Intelligence = M.search_tree_nodes({ query = "intelligence", max_depth = 4, sort_by = "Int", limit = 3, compact = true }).results
+	end
+	if (m.FireResist or 0) < 75 or (m.ColdResist or 0) < 75 or (m.LightningResist or 0) < 75 then
+		gap_paths.ElementalResist = M.search_tree_nodes({ query = "elemental resistances", max_depth = 5, sort_by = "TotalEHP", limit = 3, compact = true }).results
+	end
+
+	return {
+		state = state,
+		gear = compact_gear,
+		inactive_shaman_bonded_lines = (tostring(state.ascendClassName or "") ~= "Shaman" and bonded_count > 0) and bonded_count or nil,
+		tree_opportunities = {
+			weakest_allocated = weak,
+			top_dps_paths = top_dps,
+			top_ehp_paths = top_ehp,
+			gap_fix_paths = next(gap_paths) ~= nil and gap_paths or nil,
+			top_anoints = top_anoints,
+		},
+	}
+end
+
 function M.dispatch(req)
 	local method = req.method
 	local params = req.params or {}
 	if method == "load_build_raw" then return M.load_build_raw(params) end
 	if method == "get_full_state" then return M.get_full_state(params) end
+	if method == "analyze_build_in_lua" then return M.analyze_build_in_lua(params) end
 	if method == "get_tree_graph" then return M.get_tree_graph() end
 	if method == "get_report_bundle" then return M.get_report_bundle(params) end
 	if method == "save_workspace_draft" then return M.save_workspace_draft(params) end

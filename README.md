@@ -1,6 +1,6 @@
-# PathOfAI (`poe2-build-architect`)
+# PathOfAI (`poe2-build-architect`) — Alpha 2 (`v0.2.0-alpha.2`)
 
-**AI Build Architect para Path of Exile 2 (1.0)** — integra um único servidor MCP (`pob2-architect`, 22 ferramentas) diretamente ao motor oficial em LuaJIT do **Path of Building Community (PoE2)** instalado no seu PC, combinando simulação real de árvore passiva, importação do `poe.ninja`, compras curadas na **Trade2** fisicamente validadas dentro do PoB2, cálculo de probabilidades de **Crafting**, sincronização **Multi-Abas** no seu PoB2 aberto e geração de **Relatórios Visuais estilo PoE Ninja** (100% autocontidos, com `<canvas>` interativo da árvore `1.0`).
+**AI Build Architect para Path of Exile 2 (1.0)** — integra um único servidor MCP (`pob2-architect`, 22 ferramentas) diretamente ao motor oficial em LuaJIT do **Path of Building Community (PoE2)** instalado no seu PC, combinando diagnóstico 1-call com **-86,9% menos tokens**, **versionamento automático de builds (`v1 → v2 → ...`)**, simulação real de árvore passiva com **diff clicável**, importação do `poe.ninja`, compras curadas na **Trade2** fisicamente validadas dentro do PoB2, cálculo de probabilidades de **Crafting**, sincronização **Multi-Abas** no seu PoB2 aberto e geração de **Relatórios Visuais estilo PoE Ninja** (100% autocontidos, com `<canvas>` interativo da árvore `1.0`).
 
 ---
 
@@ -55,7 +55,8 @@ Depois de rodar o `install.ps1`, basta chamar `/poe2-build-architect` (ou pedir 
 - **Sincronização Multi-Abas (`Builds\AI_Drafts\<Build>_AI_Workspace.xml`):** Nunca sobrescreve sua build original; cria um único XML com a aba `Original` intacta ao lado das abas `IA - Tree` e `IA - Upgrades` selecionáveis direto no dropdown do PoB2.
 - **Relatório HTML Autocontido Fiel ao PoE Ninja:**
   - Ícones 2D oficiais resolvidos e cacheados automaticamente (`icon_resolver.py` recorta retratos de **todas as Ascendências** e medalhões de **Keystones/Notables** direto do `TreeData/1_0` do PoB2, e faz cache local permanente das artes 2D de itens/uniques/charms/frascos).
-  - `<canvas>` interativo da **Passive Tree 1.0** (`4.933` nós) com zoom/pan, tooltips e diff colorido (`Dourado` = atual, `Verde` = adicionado pela IA, `Vermelho` = removido).
+  - `<canvas>` interativo da **Passive Tree 1.0** (`4.933` nós) com zoom/pan, tooltips, **abas sincronizadas direto na árvore**, botão **Focar Alterações**, halos nos nós e **lista clicável de nós adicionados/removidos** com stats exatos (`Dourado` = atual, `Verde` = adicionado pela IA, `Vermelho` = removido).
+  - **Versionamento & Histórico de Evolução (`Builds\AI_Drafts\.history\`):** cada nova revisão salva no PoB2 gera automaticamente `v1 → v2 → ...` com *fresh reload* do disco (nunca reusa estado sujo em memória) e registra o diff exato de nós, itens e métricas entre versões.
   - Plano de Evolução em **3 etapas inteligíveis**: *1. Ajustes no Gear Atual (Qualidade/Runas/Anoint)*, *2. Compras Reais Lado a Lado (`Sai` → `Entra` → `Resultado no PoB2`)* e *3. Veredito Matemático Comprar vs Craftar*.
 
 ---
@@ -64,7 +65,7 @@ Depois de rodar o `install.ps1`, basta chamar `/poe2-build-architect` (ou pedir 
 
 | Categoria | Ferramentas MCP |
 | :--- | :--- |
-| **Builds & Sync Multi-Abas** | `pob2_list_builds`, `pob2_load_build`, `pob2_get_state`, `poe2_ninja_import`, `pob2_save_workspace_draft` |
+| **Diagnóstico 1-Call & Sync Multi-Abas** | `pob2_analyze_build`, `pob2_list_builds`, `pob2_load_build`, `poe2_ninja_import`, `pob2_save_workspace_draft` |
 | **Auditoria & Skills** | `pob2_audit_build`, `pob2_skill_report` |
 | **Árvore Passiva & Anoints** | `pob2_audit_allocated_nodes`, `pob2_search_tree`, `pob2_simulate_tree`, `pob2_scan_anoints` |
 | **Testes de Itens & Uniques** | `pob2_evaluate_item`, `pob2_list_uniques`, `pob2_test_custom_mods` |

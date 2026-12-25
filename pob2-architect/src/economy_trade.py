@@ -136,7 +136,7 @@ def get_economy_overview(
     league: str | None = None,
     category: str = "Currency",
     search: str | None = None,
-    limit: int = 40,
+    limit: int = 15,
     force: bool = False,
 ) -> dict[str, Any]:
     """Fetch live PoE 2 exchange rates and item values (in Divine) from poe.ninja."""
@@ -178,11 +178,11 @@ def get_economy_overview(
                 {
                     "id": lid,
                     "name": meta.get("name") or lid,
-                    "divine_value": val_div,
-                    "exalted_value": (val_div * ex_rate) if (val_div is not None and ex_rate) else None,
-                    "chaos_value": (val_div * chaos_rate) if (val_div is not None and chaos_rate) else None,
-                    "change_7d_pct": (row.get("sparkline") or {}).get("totalChange"),
-                    "volume_divine": row.get("volumePrimaryValue"),
+                    "divine_value": round(float(val_div), 4) if val_div is not None else None,
+                    "exalted_value": round(float(val_div * ex_rate), 1) if (val_div is not None and ex_rate) else None,
+                    "chaos_value": round(float(val_div * chaos_rate), 1) if (val_div is not None and chaos_rate) else None,
+                    "change_7d_pct": round(float((row.get("sparkline") or {}).get("totalChange")), 1) if (row.get("sparkline") or {}).get("totalChange") is not None else None,
+                    "volume_divine": round(float(row.get("volumePrimaryValue")), 1) if row.get("volumePrimaryValue") is not None else None,
                 }
             )
         if primary in items_by_id and not any(x["id"] == primary for x in lines):

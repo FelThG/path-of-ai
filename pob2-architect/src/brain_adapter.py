@@ -72,6 +72,7 @@ def import_from_poe_ninja(
     character: str | None = None,
     league: str = "Conquerors of Wraeclast",
     save_dir: Path | None = None,
+    full: bool = False,
 ) -> dict[str, Any]:
     """Import a live PoE2 character from poe.ninja and optionally save its PoB2 XML locally."""
     ensure_brain_ready()
@@ -85,7 +86,7 @@ def import_from_poe_ninja(
         slot="ninja_import",
         audit=False,
         force_refresh=True,
-        full=True,
+        full=full,
     )
     snap_path = res.get("snapshot_path")
     if save_dir and snap_path and Path(snap_path).exists():
@@ -154,6 +155,34 @@ def _collect_gear_tuneups(bundle: dict[str, Any], host: Pob2LuaHost) -> list[dic
     """Block A: Immediate low-cost improvements on the player's CURRENT equipped items (no item swap)."""
     tuneups: list[dict[str, Any]] = []
     armour_slots = {"Helmet", "Body Armour", "Gloves", "Boots"}
+    metrics = bundle.get("metrics") or {}
+
+    # Detect elemental resistance imbalance fixable by swapping an equipped Rune
+    res_vals = {
+        "Fire": (float(metrics.get("FireResist", 0)), float(metrics.get("FireResistOverCap", 0)), "Desert Rune"),
+        "Cold": (float(metrics.get("ColdResist", 0)), float(metrics.get("ColdResistOverCap", 0)), "Glacial Rune"),
+        "Lightning": (float(metrics.get("LightningResist", 0)), float(metrics.get("LightningResistOverCap", 0)), "Storm Rune"),
+    }
+    target_rune_map = {"Fire": "Greater Desert Rune", "Cold": "Greater Glacial Rune", "Lightning": "Greater Storm Rune"}
+    uncapped_els = [el for el, (rv, _, _) in res_vals.items() if rv < 75]
+    overcapped_els = [el for el, (rv, ov, _) in res_vals.items() if rv >= 75 and ov >= 12]
+    if uncapped_els and overcapped_els:
+        need_el = uncapped_els[0]
+        over_el = overcapped_els[0]
+        over_kw = {"Fire": "Fire Resistance", "Cold": "Cold Resistance", "Lightning": "Lightning Resistance"}[over_el]
+        for it in bundle.get("equipment") or []:
+            slot = str(it.get("slot") or "")
+            if slot in armour_slots and not it.get("corrupted"):
+                if any(over_kw in str(r) for r in (it.get("runes") or [])):
+                    tuneups.append({
+                        "kind": "rune",
+                        "slot": slot,
+                        "item_name": str(it.get("name") or it.get("baseName") or slot),
+                        "action_pt": f"Trocar 1 runa de {over_el} por 1x {target_rune_map[need_el]} (+18% {need_el} Res)",
+                        "cost_label": f"1x {target_rune_map[need_el]} (~1–2 Ex)",
+                        "benefit_pt": f"Aproveita a sobra de {over_el} Res (+{res_vals[over_el][1]:.0f}% overcap) para subir {need_el} Res ({res_vals[need_el][0]:.0f}% → {min(75.0, res_vals[need_el][0]+18):.0f}%).",
+                    })
+                    break
 
     for it in bundle.get("equipment") or []:
         slot = str(it.get("slot") or "")
@@ -191,7 +220,7 @@ def _collect_gear_tuneups(bundle: dict[str, Any], host: Pob2LuaHost) -> list[dic
                     a_name = top_a.get("name")
                     a_dps = float((top_a.get("delta") or {}).get("CombinedDPS", 0))
                     a_ehp = float((top_a.get("delta") or {}).get("TotalEHP", 0))
-                    emotions = ", ".join(top_a.get("emotions") or []) or "Distilled Emotions"
+                    emotions = ", ".join(top_a.get("recipes") or top_a.get("emotions") or []) or "Distilled Emotions"
                     tuneups.append({
                         "kind": "anoint",
                         "slot": "Amulet",
@@ -202,7 +231,7 @@ def _collect_gear_tuneups(bundle: dict[str, Any], host: Pob2LuaHost) -> list[dic
                     })
             except Exception:
                 pass
-    return tuneups[:5]
+    return tuneups[:6]
 
 
 def _rank_rare_slots_for_upgrade(bundle: dict[str, Any], protect_uniques: bool = True) -> tuple[list[str], list[dict[str, str]]]:
@@ -354,7 +383,7 @@ def curate_trade2_upgrades(
                 try:
                     sim = host.dispatch_ai(
                         "evaluate_item_text",
-                        {"slot_name": s_name, "item_text": item_text, "commit": False},
+                        {"slot_name": s_name, "item_text": item_text, "commit": False, "compact": False},
                     )
                 except PobHostError as exc:
                     rejected_candidates.append({"slot": s_name, "title": pick.get("item_name"), "code": exc.code, "reason": exc.message})
@@ -574,4 +603,94 @@ def calculate_crafting_plan(
         }
     else:
         out["mod_pool"] = execute_craft_mods(base=base, ilvl=ilvl)
+    return out
+
+
+def compact_upgrades_for_llm(full_data: dict[str, Any]) -> dict[str, Any]:
+    """Strip duplicated raw item texts & current/suggested mod copies from LLM context while keeping full data cached for pob2_render_report."""
+    lean_swaps = []
+    for u in full_data.get("top_upgrades") or []:
+        sug = u.get("suggested_item") or {}
+        comp = u.get("comparison") or {}
+        lean_swaps.append({
+            "rank": u.get("rank"),
+            "slot": u.get("slot"),
+            "title_en": u.get("title_en"),
+            "baseName": sug.get("baseName"),
+            "estimated_cost_exalted": u.get("estimated_cost_exalted"),
+            "estimated_cost_divine": u.get("estimated_cost_divine"),
+            "dps_pct": u.get("dps_pct"),
+            "ehp_pct": u.get("ehp_pct"),
+            "pob2_verified": u.get("pob2_verified"),
+            "pob2_delta": u.get("pob2_delta"),
+            "verdict_pt": comp.get("verdict_pt"),
+            "mods": sug.get("mods"),
+            "trade_url": u.get("trade_url"),
+        })
+    return {
+        "cached_for_report": True,
+        "league": full_data.get("league"),
+        "budget_divine": full_data.get("budget_divine"),
+        "budget_exalted": full_data.get("budget_exalted"),
+        "divine_exalted_rate": full_data.get("divine_exalted_rate"),
+        "estimated_spend_exalted": full_data.get("estimated_spend_exalted"),
+        "estimated_spend_divine": full_data.get("estimated_spend_divine"),
+        "raw_dps": full_data.get("raw_dps"),
+        "baseline_dps": full_data.get("baseline_dps"),
+        "dps_inflation_pct": full_data.get("dps_inflation_pct"),
+        "protected_uniques": [f"{p.get('slot')}: {p.get('name')}" for p in (full_data.get("protected_uniques") or [])],
+        "gear_tuneups": full_data.get("gear_tuneups"),
+        "top_upgrades": lean_swaps,
+        "rejected_candidates": (full_data.get("rejected_candidates") or [])[:4],
+    }
+
+
+def compact_craft_for_llm(full_data: dict[str, Any]) -> dict[str, Any]:
+    """Return a concise crafting odds/sweetspot/plan summary to the LLM while caching full_data for pob2_render_report."""
+    if "mod_pool" in full_data:
+        mp = full_data.get("mod_pool") or {}
+        if isinstance(mp, dict):
+            trimmed_mp = {k: (v[:15] if isinstance(v, list) else v) for k, v in mp.items()}
+        else:
+            trimmed_mp = mp
+        return {"base": full_data.get("base"), "ilvl": full_data.get("ilvl"), "mod_pool": trimmed_mp}
+
+    sw = full_data.get("sweetspot") or {}
+    odds = full_data.get("odds") or {}
+    plan = full_data.get("plan") or {}
+    lean_sw = {
+        k: sw[k]
+        for k in ("optimal_ilvl", "recommended_ilvl", "optimal_hit_probability_pct", "optimal_expected_attempts", "ilvl82_hit_probability_pct")
+        if k in sw
+    } if isinstance(sw, dict) else sw
+    lean_odds: dict[str, Any] = {}
+    if isinstance(odds, dict):
+        for k in ("target", "lever", "hit_probability_pct", "expected_attempts", "expected_cost_ex", "recommendation"):
+            if k in odds:
+                lean_odds[k] = odds[k]
+        if isinstance(odds.get("omen_comparison"), list):
+            lean_odds["omen_comparison"] = odds["omen_comparison"][:4]
+    lean_plan: Any = None
+    if isinstance(plan, dict) and plan:
+        lean_plan = {
+            k: (plan[k][:6] if isinstance(plan[k], list) else plan[k])
+            for k in ("steps", "total_expected_cost_ex", "total_expected_cost_div", "summary", "verdict")
+            if k in plan
+        }
+    out: dict[str, Any] = {
+        "cached_for_report": True,
+        "base": full_data.get("base"),
+        "ilvl": full_data.get("ilvl"),
+        "target": full_data.get("target"),
+        "summary_pt": full_data.get("summary_pt"),
+    }
+    if lean_sw:
+        out["sweetspot"] = lean_sw
+    if lean_odds or "odds" in full_data:
+        out["odds"] = lean_odds or odds
+    if lean_plan:
+        out["plan"] = lean_plan
+    for err_k in ("sweetspot_error", "odds_error", "plan_error"):
+        if err_k in full_data:
+            out[err_k] = full_data[err_k]
     return out
