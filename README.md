@@ -61,6 +61,27 @@ Depois de rodar o `install.ps1`, basta chamar `/poe2-build-architect` (ou pedir 
 
 ---
 
+## Como a Skill `/poe2-build-architect` Funciona
+
+A skill fica em `.agents/skills/poe2-build-architect/` e é organizada em **3 módulos enxutos** (carregados sob demanda para manter baixo consumo de tokens):
+
+| Arquivo | Papel |
+| :--- | :--- |
+| **`SKILL.md`** | Contrato principal do agente: fluxo em 2 turnos (`Diagnose` → `Deliver`), economia de tokens, travas físicas do PoB2, idioma PT-BR e roteamento para os playbooks. |
+| **`crafting.md`** | Playbook completo de **Zero Alucinação** para PoE 2 1.0: avisos pré-clique em moedas destrutivas, travas de **Gemas, Árvore, Anoints, Runes/Augments, Catalysts, Uniques**, buscas na **Trade2**, **Regex de Stash/Waystone** e higiene de **Loot Filters**. |
+| **`tablets.md`** | Playbook de **Tablets das 8 mecânicas** (`Abyss`, `Breach`, `Delirium`, `Expedition`, `Irradiated`, `Overseer`, `Ritual`, `Temple`), ligado ao catálogo local `pob2-architect/knowledge/tablets_mods.json` (`310` mods / `239` hashes Trade2) e ao scanner `pob2-architect/src/tablet_market.py`. |
+
+### Travas & Regras de Segurança Embutidas na Skill
+- **Auditoria Completa de Gemas, Atributos e Nível Seguro:** Antes de sugerir subir qualquer gema ou trocar suportes, verifica `reqStr/reqDex/reqInt` e reserva de `Spirit` direto em `Data/Gems.lua` e `Data/Skills/*.lua`, indicando o **nível máximo seguro** por gema (sem mandar subir utilitários para `Lv 20` quando quebram atributo) e validando **todas as sub-skills** (`Chayula's Will`, `Gale Force`, `Buried Blade`) para evitar falsos alarmes de suporte inativo.
+- **Filtro contra Armadilhas de DPS no Papel (`Lineage` & Condicionais):** Sempre lê `Data/Skills/*.lua` antes de recomendar suportes do topo do PoB2 — detectando exigência de Glory/Vida gasta (`Zerphi's Infamy`), limpeza de recursos (`Prototype Seventeen`), ramp lento (`Inexorable Critical`), dreno de Vida (`Medved's Felling`), conflito de `gemFamily` e inflação exclusiva de Culling Strike.
+- **Árvore Passiva, Weapon Sets & Paridade de Configuração:** Verifica conectividade real (`path_node_ids`), bloqueia nós `*Boon`, `Oracle`/`unlockConstraint` e pontos fantasmas, identifica qual **Weapon Set** (`W1/W2` vs. `W1/W2 Swap`) a skill principal realmente usa, só sugere trocas de atributo em nós da árvore **`MAIN`** (sem quebrar Weapon Sets) e audita `configTab.input` + `modDB` (`BASE / INC / MORE`) lado a lado ao comparar builds do `poe.ninja`.
+- **Receita Completa de Anoints (PoE 2 1.0):** Todo Anoint recomendado traz obrigatoriamente os **3 Liquid Emotions na ordem exata** com os nomes oficiais (`Diluted Liquid ...` / `Liquid ...` / `Potent ...` / `Concentrated ...`) e o custo total live via `poe.ninja`.
+- **Crafting Seguro, Uniques & Origem Real de Drops:** Avisa explicitamente antes de qualquer moeda destrutiva (`Essence`, `Verisium/Runic Alloy`, `Annulment`, `Chaos`), valida `limitId="AncientAugment"`, nomes oficiais de Catalysts, mecânicas reais de Uniques no PoE 2 (ex.: `Mageblood` com `Mage's Legacy`) e fonte real de drop no jogo (sem confundir abas do `poe.ninja`).
+- **Trade2 Anti-Cooldown (`>= 4.5–5.0s`) & Links Diretos `total: 1`:** Resolve hashes `Local` vs. `Global` pelo cache local `trade2_official_stats.json`, filtra anúncios troll, gera links exatos `total: 1` para itens específicos e espaça requisições para evitar `HTTP 429`.
+- **Tablets & Assistente Passivo de Stash (100% ToS-Safe):** Inclui `pob2-architect/src/tablet_market.py` (EV ponderado + scan live na Trade2) e `pob2-architect/src/clipboard_tablet_watcher.py` (monitora apenas o texto que o próprio jogador copia com `Ctrl+C`, sem ler memória do jogo nem automatizar cliques).
+
+---
+
 ## Mapa das 22 Ferramentas do MCP (`pob2-architect`)
 
 | Categoria | Ferramentas MCP |
